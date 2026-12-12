@@ -142,12 +142,16 @@ swiftc \
     -module-cache-path "$module_cache_dir" \
     -o "$build_dir/AidenteReader"
 
+clang -fobjc-arc -isysroot "$sdk" -mmacosx-version-min=14.0 \
+    -c "$project_dir/ChargingHelper/NativePowerUI.m" -o "$object_dir/NativePowerUI.o"
+
 swiftc \
     -swift-version 5 \
     -strict-concurrency=minimal \
     -module-name AidenteControl \
-    "$project_dir/ChargingHelper/ChargingHelper.swift" \
-    "$project_dir/ChargingHelper/main.swift" \
+    -import-objc-header "$project_dir/ChargingHelper/NativePowerUI.h" \
+    "$object_dir/NativePowerUI.o" \
+    "$project_dir"/ChargingHelper/*.swift \
     -I "$module_dir" \
     -L "$build_dir" \
     -lAidenteShared \

@@ -95,12 +95,14 @@ class BatteryService {
                 DispatchQueue.global().asyncAfter(deadline: .now() + 3) {
                     result.finish(.failure(XPCError.timeout))
                 }
-                helper.getCapabilities { chargingControl, adapterControl, hasMagSafe, magsafeLEDControl in
+                helper.getCapabilities { chargingControl, adapterControl, hasMagSafe, magsafeLEDControl, adapterChargeControl, native in
                     result.finish(.success(DeviceCapabilities(
                         chargingControl: chargingControl,
                         adapterControl: adapterControl,
                         hasMagSafe: hasMagSafe,
-                        magsafeLEDControl: magsafeLEDControl
+                        magsafeLEDControl: magsafeLEDControl,
+                        adapterChargeControl: adapterChargeControl,
+                        nativeChargeControl: native
                     )))
                 }
             }
@@ -301,16 +303,21 @@ class BatteryService {
 
     func applyPowerPolicy(charging: Bool, adapter: Bool, managed: Bool,
                           stopWhileSleeping: Bool, resetOnDisconnect: Bool,
-                          chargeCeiling: Int, rechargeBelow: Int) async throws {
+                          chargeCeiling: Int, rechargeBelow: Int,
+                          adapterHold: Bool, useHardwarePercentage: Bool) async throws -> NativeLimitStatus? {
         try await ChargingHelperManager.shared.prepareForControl()
         do {
-            try await performControlCommand { helper, reply in
+            let message = try await performControlCommand { helper, reply in
                 helper.applyPowerPolicy(charging: charging, adapter: adapter, managed: managed,
                                         stopWhileSleeping: stopWhileSleeping,
                                         resetOnDisconnect: resetOnDisconnect,
-                                        chargeCeiling: chargeCeiling, rechargeBelow: rechargeBelow, reply: reply)
+                                        chargeCeiling: chargeCeiling, rechargeBelow: rechargeBelow,
+                                        adapterHold: adapterHold, useHardwarePercentage: useHardwarePercentage, reply: reply)
             }
+            guard let message else { return nil }
+            return try JSONDecoder().decode(NativeLimitStatus.self, from: Data(message.utf8))
         } catch {
+            if case XPCError.commandFailed = error { throw error }
             ChargingHelperManager.shared.recoverAfterTransportFailure(error)
             throw error
         }
@@ -335,13 +342,13 @@ class BatteryService {
         }
     }
 
-    private func performControlCommand(
+    @discardableResult private func performControlCommand(
         _ command: @escaping @Sendable (
             AidenteControlProtocol,
             @escaping @Sendable (Bool, String?) -> Void
         ) -> Void
-    ) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+    ) async throws -> String? {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String?, Error>) in
             let commandReply = XPCCommandReply(continuation)
             guard
                 let helper = ChargingHelperManager.shared.getHelper(errorHandler: { error in
@@ -358,7 +365,7 @@ class BatteryService {
 
             command(helper) { success, errorMessage in
                 if success {
-                    commandReply.finish(.success(()))
+                    commandReply.finish(.success(errorMessage))
                 } else {
                     commandReply.finish(
                         .failure(

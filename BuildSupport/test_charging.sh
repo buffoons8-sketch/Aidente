@@ -8,6 +8,7 @@ if [[ ! -d "$sdk" ]]; then
 fi
 swiftc -parse-as-library BuildSupport/tests/ChargingRegressionTests.swift \
     -sdk "$sdk" -target arm64-apple-macosx14.0 \
+    -module-cache-path Build/ModuleCache \
     -I Build/Modules -I Vendor/SMCKit/Sources/SMC/include \
     -L Build -lAidenteShared -lsmc_power -lSMCKit Build/Objects/smc.o \
     -framework IOKit -o Build/ChargingRegressionTests

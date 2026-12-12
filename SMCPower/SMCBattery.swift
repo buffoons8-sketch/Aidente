@@ -18,6 +18,15 @@ public enum SMCBatteryError: LocalizedError, Sendable {
 public struct BatteryCapabilities: Codable, Sendable {
     public let inhibitChargeControl: Bool
     public let forceDischargeControl: Bool
+    // The PowerUI ABI is checked by the daemon before changing the system.
+    // A missing or rejected native API must never fall back to cycling AC.
+    public var nativeChargeControl: Bool {
+        !inhibitChargeControl && ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 27
+    }
+    public var adapterChargeControl: Bool {
+        !inhibitChargeControl && forceDischargeControl &&
+            ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 27
+    }
     public init(inhibitChargeControl: Bool, forceDischargeControl: Bool) {
         self.inhibitChargeControl = inhibitChargeControl
         self.forceDischargeControl = forceDischargeControl
@@ -48,9 +57,11 @@ public struct SMCBattery: Sendable, BatteryPowerControlling {
     private let hasCH0I: Bool
     private let hasCHIE: Bool
     public let usesFirmwareChargeLimit: Bool
+    public var usesAdapterChargeControl: Bool { capabilities.adapterChargeControl }
 
     public var chargingControlKey: String {
-        usesFirmwareChargeLimit ? "bfF0/bfD0/bfE0" : hasCHTE ? "CHTE" : hasCH0C ? (hasCH0B ? "CH0B/CH0C" : "CH0C") : "unsupported"
+        if capabilities.nativeChargeControl { return "PowerUI" }
+        return usesAdapterChargeControl ? "adapter:\(dischargeControlKey)" : usesFirmwareChargeLimit ? "bfF0/bfD0/bfE0" : hasCHTE ? "CHTE" : hasCH0C ? (hasCH0B ? "CH0B/CH0C" : "CH0C") : "unsupported"
     }
     public var dischargeControlKey: String { hasCHIE ? "CHIE" : hasCH0I ? "CH0I" : "unsupported" }
 
@@ -120,22 +131,54 @@ public struct SMCBattery: Sendable, BatteryPowerControlling {
         max(1, Int(try firmwarePercentageExact().rounded(.down)))
     }
 
+    /// AC-W reports the physical cable, while ExternalConnected can become false
+    /// when Aidente deliberately disables the adapter. Never use that cut as an unplug.
+    public static func physicalExternalPowerConnected() throws -> Bool {
+        if let data = try? SMCKit.shared.readData("AC-W"),
+           let connected = BatteryRegistryValues.physicalAdapterConnected(raw: data) {
+            return connected
+        }
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+        guard service != 0 else { throw SMCBatteryError.unsupportedCapability }
+        defer { IOObjectRelease(service) }
+        for key in ["AppleRawExternalConnected", "ExternalConnected"] {
+            if let value = IORegistryEntryCreateCFProperty(service, key as CFString,
+                    kCFAllocatorDefault, 0)?.takeRetainedValue() as? NSNumber {
+                return value.boolValue
+            }
+        }
+        throw SMCBatteryError.unsupportedCapability
+    }
+
+    public static func controlPercentage(useHardware: Bool) throws -> Double {
+        if useHardware { return try firmwarePercentageExact() }
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+        guard service != 0 else { throw SMCBatteryError.unsupportedCapability }
+        defer { IOObjectRelease(service) }
+        func number(_ key: String) -> Double? {
+            (IORegistryEntryCreateCFProperty(service, key as CFString,
+                kCFAllocatorDefault, 0)?.takeRetainedValue() as? NSNumber)?.doubleValue
+        }
+        guard let current = number("CurrentCapacity"), let full = number("MaxCapacity"),
+              current.isFinite, full.isFinite, full > 0, current >= 0, current <= full else {
+            throw SMCBatteryError.unsupportedCapability
+        }
+        return current / full * 100
+    }
+
     /// Retain fractional raw capacity until the control policy selects an
     /// integer firmware boundary. Display rounding is not a control decision.
     public static func firmwarePercentageExact() throws -> Double {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
         guard service != 0 else { throw SMCBatteryError.unsupportedCapability }
         defer { IOObjectRelease(service) }
-        func number(_ key: String) -> Double? {
-            (IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? NSNumber)?.doubleValue
-        }
-        guard let current = number("AppleRawCurrentCapacity"), let full = number("AppleRawMaxCapacity"),
-              full.isFinite, current.isFinite, full > 0, current >= 0 else {
+        var snapshot: Unmanaged<CFMutableDictionary>?
+        guard IORegistryEntryCreateCFProperties(service, &snapshot, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+              let properties = snapshot?.takeRetainedValue() as? [String: Any],
+              let percentage = BatteryRegistryValues.rawPercentage(in: properties) else {
             throw SMCBatteryError.unsupportedCapability
         }
-        let percentage = current / full * 100
-        guard percentage.isFinite else { throw SMCBatteryError.unsupportedCapability }
-        return max(0, min(100, percentage))
+        return percentage
     }
 
     public func getChargingInhibited() throws -> Bool {
@@ -209,7 +252,10 @@ public struct SMCBattery: Sendable, BatteryPowerControlling {
 
         if hasCHIE {
             let data = try SMCKit.shared.readData("CHIE")
-            return data.first == 0x08
+            guard data.count == 1, data[0] == 0 || data[0] == 8 else {
+                throw SMCBatteryError.stateVerificationFailed
+            }
+            return data[0] == 0x08
         } else {
             let value: UInt8 = try SMCKit.shared.read("CH0I")
             return value != 0
@@ -247,6 +293,12 @@ public struct SMCBattery: Sendable, BatteryPowerControlling {
 }
 
 extension BatteryPowerControlling {
+    /// Adapter-only firmware has no usable inhibit register. Do not touch it.
+    public func applyAdapterState(enabled: Bool) throws {
+        guard capabilities.forceDischargeControl else { throw SMCBatteryError.unsupportedCapability }
+        if try getForceDischarging() == enabled { try setForceDischarging(!enabled) }
+        guard try getForceDischarging() == !enabled else { throw SMCBatteryError.stateVerificationFailed }
+    }
     public func chargingInhibitMatches(_ inhibited: Bool) throws -> Bool {
         try getChargingInhibited() == inhibited
     }

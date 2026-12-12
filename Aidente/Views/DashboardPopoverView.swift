@@ -440,6 +440,7 @@ struct DashboardPopoverView: View {
                     isOn: viewModel.calibrationActive,
                     action: viewModel.toggleCalibration
                 )
+                .disabled(!viewModel.calibrationAvailable)
             }
         }
     }
@@ -461,11 +462,13 @@ struct DashboardPopoverView: View {
                         isEnabled: sleepPauseEnabled,
                         action: { sleepPauseEnabled.toggle() }
                     )
-                    ProtectionPill(
-                        title: "巡航",
-                        isEnabled: sailingModeEnabled,
-                        action: { sailingModeEnabled.toggle() }
-                    )
+                    if !viewModel.usesNativeChargeControl {
+                        ProtectionPill(
+                            title: "巡航",
+                            isEnabled: sailingModeEnabled,
+                            action: { sailingModeEnabled.toggle() }
+                        )
+                    }
                 }
             }
         }
@@ -534,7 +537,7 @@ struct DashboardPopoverView: View {
     }
 
     private var displayedChargeLimit: Int {
-        min(max(Int(chargeLimitDraft.rounded()), 20), 100)
+        min(max(Int(chargeLimitDraft.rounded()), 10), 100)
     }
 
     private var statusTint: Color {
@@ -561,7 +564,7 @@ private struct BatteryChargeLimitControl: View {
     let onEditingChanged: (Bool) -> Void
 
     private var chargeLimit: Int {
-        min(max(Int(chargeLimitDraft.rounded()), 20), 100)
+        min(max(Int(chargeLimitDraft.rounded()), 10), 100)
     }
 
     var body: some View {
@@ -684,7 +687,7 @@ private struct BatteryChargeLimitControl: View {
             case .increment:
                 chargeLimitDraft = min(100, chargeLimitDraft + 1)
             case .decrement:
-                chargeLimitDraft = max(20, chargeLimitDraft - 1)
+                chargeLimitDraft = max(10, chargeLimitDraft - 1)
             @unknown default:
                 return
             }
@@ -695,7 +698,7 @@ private struct BatteryChargeLimitControl: View {
     private func updateLimit(at x: CGFloat, width: CGFloat) {
         guard width > 0 else { return }
         let percentage = (x / width * 100).rounded()
-        chargeLimitDraft = min(max(Double(percentage), 20), 100)
+        chargeLimitDraft = min(max(Double(percentage), 10), 100)
     }
 }
 

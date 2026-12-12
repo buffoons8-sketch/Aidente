@@ -36,8 +36,8 @@ enum AidenteL10n {
         }
         if text.contains("Unsupported charging-control registers") {
             return t(
-                "当前系统固件未提供可用的充电暂停接口。修复后台服务无法解除固件限制；请导出诊断包。Aidente 不会用断开适配器代替暂停充电。",
-                "This firmware exposes no supported pause-charging interface. Repairing the service cannot remove firmware restrictions. Export diagnostics; Aidente will not substitute adapter disconnection."
+                "当前固件没有可用的充电或适配器控制接口。重新安装服务无法解除固件限制，请导出诊断包。",
+                "This firmware exposes no usable charging or adapter-control interface. Reinstalling the service cannot remove firmware restrictions. Export diagnostics."
             )
         }
         if text.contains("后台控制服务未连接")
@@ -66,8 +66,8 @@ enum AidenteL10n {
         }
         if text.contains("SMC") {
             return t(
-                "SMC 已接受暂停设置，但系统仍报告电池正在充电。请点“修复控制服务”后重试。",
-                "SMC accepted the pause setting, but the system still reports charging. Click Repair Control Service and try again."
+                "底层电源控制失败，请导出诊断包检查寄存器访问及状态读回。",
+                "Low-level power control failed. Export diagnostics to check register access and state readback."
             )
         }
         return text

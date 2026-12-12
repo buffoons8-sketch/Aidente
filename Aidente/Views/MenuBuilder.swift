@@ -424,6 +424,7 @@ struct CalibrationToggleView: View {
             .labelsHidden()
             .toggleStyle(.switch)
             .controlSize(.mini)
+            .disabled(!viewModel.calibrationAvailable)
         }
         .foregroundColor(.secondary)
         .font(.callout)

@@ -156,7 +156,7 @@ struct SettingsView: View {
                     case .automation:
                         AutomationSettingsView()
                     case .advanced:
-                        AdvancedSettingsView()
+                        AdvancedSettingsView(nativeControl: capabilities.nativeChargeControl)
                     case .diagnostics:
                         DiagnosticsSettingsView(diagnosticCenter: diagnosticCenter)
                     case .about:

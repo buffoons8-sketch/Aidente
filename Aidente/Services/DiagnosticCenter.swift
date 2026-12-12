@@ -315,6 +315,8 @@ final class DiagnosticCenter {
         Helper registration error present: \(helper.registrationError != nil)
         Helper registration error: \(Self.sanitize(helper.registrationError ?? "none"))
         Charging control capability: \(capabilities.chargingControl)
+        Adapter charging backend: \(capabilities.adapterChargeControl)
+        Native macOS charging backend: \(capabilities.nativeChargeControl)
         Adapter control capability: \(capabilities.adapterControl)
         MagSafe present: \(capabilities.hasMagSafe)
         MagSafe LED control capability: \(capabilities.magsafeLEDControl)

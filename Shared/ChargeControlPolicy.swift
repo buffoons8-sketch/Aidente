@@ -89,7 +89,7 @@ public struct ChargeLimitPolicy {
         percentage: Int, limit: Int, sailing: Bool, sailingRange: Int,
         automaticDischarge: Bool, initialize: Bool
     ) -> (charging: Bool, adapter: Bool) {
-        let limit = min(100, max(20, limit))
+        let limit = min(100, max(10, limit))
         let lower = max(0, limit - (sailing ? max(2, sailingRange) : 2))
         if initialize {
             reachedLimit = percentage >= (sailing ? lower : limit)
@@ -117,6 +117,8 @@ public struct ChargingPowerPolicy {
     public var sleeping = false
     public var chargeCeiling = 100
     public var rechargeBelow = 98
+    public var adapterHold = false
+    public var useHardwarePercentage = false
 
     public init() {}
 
@@ -126,6 +128,27 @@ public struct ChargingPowerPolicy {
             return (stopWhileSleeping ? false : charging && adapter, true)
         }
         return (charging && adapter, adapter)
+    }
+}
+
+/// Adapter mode enforces the interval in the root helper from fresh telemetry,
+/// even while the GUI is suspended. A manual/thermal hold is separate from a
+/// normal limit hold, which must resume at the lower threshold.
+public enum AdapterChargePolicy {
+    public static let reservePercentage = 5.0
+    public static func adapterEnabled(policy: ChargingPowerPolicy, percentage: Double?,
+                                      currentlyEnabled: Bool) -> Bool {
+        guard policy.managed else { return true }
+        guard let percentage, percentage.isFinite, (0...100).contains(percentage),
+              (10...100).contains(policy.chargeCeiling),
+              policy.rechargeBelow >= 0, policy.rechargeBelow < policy.chargeCeiling else { return true }
+        if percentage <= reservePercentage { return true }
+        if policy.sleeping && policy.stopWhileSleeping { return false }
+        if !policy.adapter || policy.adapterHold { return false }
+        if policy.chargeCeiling == 100 { return true }
+        if percentage >= Double(policy.chargeCeiling) { return false }
+        if percentage <= Double(policy.rechargeBelow) { return true }
+        return currentlyEnabled
     }
 }
 

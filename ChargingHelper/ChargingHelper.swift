@@ -39,6 +39,8 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
     private var watchdog: DispatchSourceTimer?
     private let controlDefaults = UserDefaults(suiteName: "com.aidente.app.control") ?? .standard
     private let firmwareSnapshotKey = "firmwareLimitBeforeAidente"
+    private lazy var native = NativeChargeController(store: controlDefaults)
+    private var nativeStatus: NativeLimitStatus?
 
     init(battery: SMCBattery, adapter: SMCAdapter) {
         self.battery = battery
@@ -48,6 +50,10 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
             "Initialized (charging=\(battery.capabilities.inhibitChargeControl), discharge=\(battery.capabilities.forceDischargeControl), magSafe=\(adapter.capabilities.magSafeControl))"
         )
         logger.notice("CONTROL_KEYS charging=\(battery.chargingControlKey, privacy: .public) discharge=\(battery.dischargeControlKey, privacy: .public)")
+        if battery.usesAdapterChargeControl || (battery.capabilities.nativeChargeControl && battery.capabilities.forceDischargeControl) {
+            do { try battery.applyAdapterState(enabled: true) }
+            catch { logger.error("ADAPTER_STARTUP_RESTORE_FAILED \(error.localizedDescription, privacy: .public)") }
+        }
         startPowerMonitoring()
     }
 
@@ -66,7 +72,8 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
             logger.error("POWER_MONITOR_REGISTRATION_FAILED")
         }
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + 15, repeating: 15, leeway: .seconds(3))
+        let interval = battery.usesAdapterChargeControl ? 2 : 15
+        timer.schedule(deadline: .now() + .seconds(interval), repeating: .seconds(interval), leeway: .milliseconds(200))
         timer.setEventHandler { [weak self] in self?.reconcile(reason: "watchdog") }
         timer.resume()
         watchdog = timer
@@ -89,6 +96,7 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
             // wake must not resume charging from a stale pre-sleep percentage.
             do { battery = try SMCBattery.probe() }
             catch { logger.error("Wake capability probe failed: \(error.localizedDescription, privacy: .public)") }
+            if battery.usesAdapterChargeControl || battery.capabilities.nativeChargeControl { policy?.sleeping = false }
             reconcile(reason: "didWake")
             queue.asyncAfter(deadline: .now() + 2) { [weak self] in
                 self?.reconcile(reason: "wakeRecheck")
@@ -132,6 +140,7 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
     func applyPowerPolicy(charging: Bool, adapter: Bool, managed: Bool,
                           stopWhileSleeping: Bool, resetOnDisconnect: Bool,
                           chargeCeiling: Int, rechargeBelow: Int,
+                          adapterHold: Bool, useHardwarePercentage: Bool,
                           reply: @escaping @Sendable (Bool, String?) -> Void) {
         queue.async {
             guard (1...100).contains(chargeCeiling), rechargeBelow >= 0,
@@ -147,6 +156,8 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
             request.sleeping = self.sleeping
             request.chargeCeiling = chargeCeiling
             request.rechargeBelow = rechargeBelow
+            request.adapterHold = adapterHold
+            request.useHardwarePercentage = useHardwarePercentage
             self.policy = request
             self.hasControlledPower = true
             self.resetOnDisconnect = resetOnDisconnect
@@ -157,9 +168,16 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
                     ])
                 }
                 try self.applyEffectivePolicy()
-                reply(true, nil)
+                let status = try self.nativeStatus.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
+                reply(true, status)
             } catch {
                 self.logger.error("POWER_POLICY_FAILED \(error.localizedDescription, privacy: .public)")
+                if self.battery.usesAdapterChargeControl {
+                    // A rejected request must not remain armed for the watchdog.
+                    self.policy = nil
+                    do { try self.battery.applyAdapterState(enabled: true) }
+                    catch { self.logger.fault("ADAPTER_FAILSAFE_RESTORE_FAILED \(error.localizedDescription, privacy: .public)") }
+                }
                 if case SMCError.notPrivileged = error {
                     reply(false, "FIRMWARE_ACCESS_DENIED: system firmware denied charge-control access")
                 } else {
@@ -171,6 +189,44 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
 
     private func applyEffectivePolicy() throws {
         guard let policy else { return }
+        if battery.capabilities.nativeChargeControl {
+            // Clear a cut left by an older helper. Do not cut AC on a normal
+            // hold, thermal hold, sleep, missing telemetry or PowerUI failure.
+            if battery.capabilities.forceDischargeControl {
+                try battery.applyAdapterState(enabled: true)
+            }
+            guard policy.managed else {
+                try native.restore()
+                nativeStatus = nil
+                return
+            }
+            let percentage = try SMCBattery.controlPercentage(useHardware: false)
+            let connected = try SMCBattery.physicalExternalPowerConnected()
+            let state = try native.apply(policy, displayed: Int(percentage.rounded()), connected: connected)
+            if nativeStatus != state {
+                logger.notice("NATIVE_LIMIT target=\(state.target) registered=\(state.registered) override=\(state.fullChargeOverride) requested=\(policy.chargeCeiling) displayed=\(percentage) connected=\(connected)")
+            }
+            nativeStatus = state
+            return
+        }
+        nativeStatus = nil
+        if battery.usesAdapterChargeControl {
+            do {
+                let current = try !battery.getForceDischarging()
+                let percentage = try SMCBattery.controlPercentage(useHardware: policy.useHardwarePercentage)
+                let enabled = AdapterChargePolicy.adapterEnabled(policy: policy, percentage: percentage,
+                                                                  currentlyEnabled: current)
+                try battery.applyAdapterState(enabled: enabled)
+                if current != enabled {
+                    logger.notice("ADAPTER_LIMIT_APPLIED enabled=\(enabled) percentage=\(percentage) upper=\(policy.chargeCeiling) lower=\(policy.rechargeBelow) hold=\(policy.adapterHold) sleeping=\(policy.sleeping)")
+                }
+            } catch {
+                do { try battery.applyAdapterState(enabled: true) }
+                catch { logger.fault("ADAPTER_FAILSAFE_RESTORE_FAILED \(error.localizedDescription, privacy: .public)") }
+                throw error
+            }
+            return
+        }
         let target = policy.effective
         if battery.usesFirmwareChargeLimit {
             let controller = FirmwareChargeLimitController(registers: SMCFirmwareLimitRegisters())
@@ -251,6 +307,11 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
         queue.sync {
         hasControlledPower = true
         do {
+            if battery.usesAdapterChargeControl {
+                try battery.applyAdapterState(enabled: enabled)
+                reply(true, nil)
+                return
+            }
             guard battery.capabilities.inhibitChargeControl else {
                 reply(false, "当前设备不支持充电控制")
                 return
@@ -275,6 +336,10 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
 
     func manageExternalPower(enabled: Bool, reply: @escaping @Sendable (Bool, String?) -> Void) {
         queue.sync {
+        guard enabled || !battery.capabilities.nativeChargeControl else {
+            reply(false, "原生限充模式保留外接电源")
+            return
+        }
         hasControlledPower = true
         do {
             guard battery.capabilities.forceDischargeControl else {
@@ -356,6 +421,8 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
         if battery.capabilities.forceDischargeControl {
             try battery.setForceDischarging(false)
         }
+        try native.restore()
+        nativeStatus = nil
         if battery.usesFirmwareChargeLimit {
             try restoreFirmwareLimit()
         } else if controlDefaults.data(forKey: firmwareSnapshotKey) != nil {

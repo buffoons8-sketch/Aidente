@@ -8,7 +8,7 @@ import Foundation
         reply: @escaping @Sendable (Double, Double, Double) -> Void
     )
     func getCapabilities(
-        reply: @escaping @Sendable (Bool, Bool, Bool, Bool) -> Void
+        reply: @escaping @Sendable (Bool, Bool, Bool, Bool, Bool, Bool) -> Void
     )
 }
 
@@ -16,6 +16,7 @@ import Foundation
     func applyPowerPolicy(charging: Bool, adapter: Bool, managed: Bool,
                           stopWhileSleeping: Bool, resetOnDisconnect: Bool,
                           chargeCeiling: Int, rechargeBelow: Int,
+                          adapterHold: Bool, useHardwarePercentage: Bool,
                           reply: @escaping @Sendable (Bool, String?) -> Void)
     func ping(
         reply: @escaping @Sendable (Bool, String?) -> Void

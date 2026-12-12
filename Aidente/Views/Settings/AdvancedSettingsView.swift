@@ -2,12 +2,20 @@ import Defaults
 import SwiftUI
 
 struct AdvancedSettingsView: View {
+    let nativeControl: Bool
     @Default(.appLanguage) private var appLanguage
 
     @Default(.useHardwarePercentage) var useHardwarePercentage
 
     var body: some View {
         AidenteSettingsPage {
+            if nativeControl {
+                AidenteNotice(
+                    text: AidenteL10n.t("原生限充使用 macOS 显示的电量。诊断中仍可查看硬件电量，两者可能相差几个百分点。", "Native limits use the macOS percentage. The raw value in diagnostics may differ by several points."),
+                    icon: "info.circle.fill",
+                    colors: AidenteTheme.generalColors
+                )
+            } else {
             AidenteCard(
                 "电量读取方式",
                 subtitle: "选择 Aidente 用于充电上限、巡航和校准的电量数据。",
@@ -27,6 +35,7 @@ struct AdvancedSettingsView: View {
                     icon: "info.circle.fill",
                     colors: AidenteTheme.generalColors
                 )
+            }
             }
         }
     }

@@ -3,6 +3,7 @@ import IOKit
 import IOKit.ps
 import IOKit.pwr_mgt
 import os.log
+import smc_power
 
 @MainActor
 class IOKitService {
@@ -143,8 +144,8 @@ class IOKitService {
         adapterMetrics.maximumSupportedPower = adapterSpecification.maximumPower
         adapterMetrics.protocolName = adapterSpecification.protocolName
         adapterMetrics.powerProfiles = adapterSpecification.profiles
-        adapterMetrics.adapterConnected = batteryMetrics.externalConnected
-            || adapterMetrics.maximumSupportedPower > 0
+        adapterMetrics.adapterConnected = (try? SMCBattery.physicalExternalPowerConnected())
+            ?? (batteryMetrics.externalConnected || adapterMetrics.maximumSupportedPower > 0)
 
         if let temp = getBatteryTemperature(powerInfo: powerInfo) {
             batteryMetrics.batteryTemperature = temp
@@ -170,17 +171,13 @@ class IOKitService {
     }
 
     private nonisolated func getPropertyValue<T>(_ service: io_service_t, key: String) -> T? {
-        guard
-            let prop = IORegistryEntryCreateCFProperty(
-                service,
-                key as CFString,
-                kCFAllocatorDefault,
-                0
-            )
-        else {
-            return nil
+        if let prop = IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0),
+           let value = prop.takeRetainedValue() as? T {
+            return value
         }
-        return prop.takeRetainedValue() as? T
+        let nested = IORegistryEntryCreateCFProperty(service, "BatteryData" as CFString,
+            kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any]
+        return nested?[key] as? T
     }
 
     private func getBatteryPercentages(powerInfo: [String: Any]?) -> (
@@ -315,17 +312,21 @@ class IOKitService {
             return decikelvinToCelsius(temp)
         }
 
-        guard
-            let temp: Int = getPropertyValue(
-                batteryService,
-                key: "Temperature"
-            ),
-            temp > 0, temp <= 5000
-        else {
-            return nil
+        // The old top-level field is decikelvin. The new nested pack field is
+        // centi-Celsius (2750 matches TB0T at about 27.5 C), not the same unit.
+        if let temp = IORegistryEntryCreateCFProperty(batteryService, "Temperature" as CFString,
+                kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int,
+           temp > 0, temp <= 5000 {
+            return decikelvinToCelsius(temp)
         }
-
-        return decikelvinToCelsius(temp)
+        if let data: [String: Any] = getPropertyValue(batteryService, key: "BatteryData"),
+           let value = BatteryRegistryValues.nestedTemperatureCelsius(data) { return value }
+        // The temperature now lives on AppleSmartBatteryPack/BatteryData.
+        let pack = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBatteryPack"))
+        guard pack != 0 else { return nil }
+        defer { IOObjectRelease(pack) }
+        guard let data: [String: Any] = getPropertyValue(pack, key: "BatteryData") else { return nil }
+        return BatteryRegistryValues.nestedTemperatureCelsius(data)
     }
 
     private nonisolated func decikelvinToCelsius(_ decikelvin: Int) -> Double? {

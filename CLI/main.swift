@@ -74,7 +74,7 @@ private func printHelp() {
 
         用法：
           aidente status                 查看电池与充电设置
-          aidente limit <20...100>       设置充电上限
+          aidente limit <10...100>       设置充电上限
           aidente pause                  暂停充电
           aidente resume                 恢复正常管理
           aidente top-up                 临时充至 100%
@@ -101,8 +101,8 @@ do {
     case "limit":
         guard arguments.count >= 2,
               let value = Int(arguments[1]),
-              (20...100).contains(value) else {
-            throw CLIError.invalidValue("充电上限必须是 20 到 100 之间的整数。")
+              (10...100).contains(value) else {
+            throw CLIError.invalidValue("充电上限必须是 10 到 100 之间的整数。")
         }
         try openAidenteURL("aidente://set-limit?value=\(value)")
         print("已请求将充电上限设为 \(value)%")

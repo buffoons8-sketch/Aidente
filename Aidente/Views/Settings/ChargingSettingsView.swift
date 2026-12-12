@@ -53,7 +53,7 @@ struct ChargingSettingsView: View {
     }
 
     private var sailingResumePercentage: Int {
-        chargeLimit - sailingModeLimit
+        max(capabilities.adapterChargeControl ? 5 : 0, chargeLimit - sailingModeLimit)
     }
 
     var body: some View {
@@ -126,7 +126,11 @@ struct ChargingSettingsView: View {
                 }
 
                 AidenteNotice(
-                    text: AidenteL10n.t("部分新固件在电量高于上限时会使用电池，不能保证仅由充电器供电；临时暂停使用当时电量的固件上限，允许小幅波动。", "Some newer firmware uses battery power above the limit. Temporary pause sets a firmware ceiling at the current level and may allow small fluctuations."),
+                    text: capabilities.nativeChargeControl
+                        ? AidenteL10n.t("使用 macOS 原生限充，按系统显示电量控制。达到上限后保留外接供电。调低上限时先保持当前电量，系统自行决定何时补电或校准充满。", "Native charging uses the macOS percentage and keeps AC connected. Lowering the limit holds the current level first. macOS decides when to recharge or calibrate.")
+                        : capabilities.adapterChargeControl
+                        ? AidenteL10n.t("当前使用适配器模式：达到上限后切换为电池供电，降至恢复阈值再接通电源；手动暂停会持续使用电池，低电量保护优先。", "Adapter mode: use battery power at the upper limit and reconnect at the lower threshold. Manual pause keeps using the battery; low-battery protection takes priority.")
+                        : AidenteL10n.t("部分新固件在电量高于上限时会使用电池，不能保证仅由充电器供电；临时暂停使用当时电量的固件上限，允许小幅波动。", "Some newer firmware uses battery power above the limit. Temporary pause sets a firmware ceiling at the current level and may allow small fluctuations."),
                     icon: "info.circle", colors: AidenteTheme.generalColors
                 )
 
@@ -134,7 +138,11 @@ struct ChargingSettingsView: View {
                     AidenteRowDivider()
                     AidenteControlRow(
                         "充电上限",
-                        subtitle: AidenteL10n.t("达到上限后由适配器供电，下降 2% 后补电；巡航模式使用巡航范围", "Use adapter power at the limit; recharge after a 2% drop, or use the sailing range"),
+                        subtitle: capabilities.nativeChargeControl
+                            ? AidenteL10n.t("每次调整 1%，100% 表示解除系统上限。系统应用目标可能稍有延迟。", "Adjust in 1% steps. 100% releases the limit. macOS may take time to apply changes.")
+                            : capabilities.adapterChargeControl
+                            ? AidenteL10n.t("10%～100%，按 1% 调整；达到上限后使用电池，下降至恢复阈值时补电", "Set 10–100% in 1% steps; use battery power at the limit and reconnect at the recharge threshold")
+                            : AidenteL10n.t("达到上限后由适配器供电，下降 2% 后补电；巡航模式使用巡航范围", "Use adapter power at the limit; recharge after a 2% drop, or use the sailing range"),
                         icon: "target",
                         colors: AidenteTheme.chargingColors
                     ) {
@@ -144,8 +152,8 @@ struct ChargingSettingsView: View {
                                     get: { Double(chargeLimit) },
                                     set: { chargeLimit = Int($0) }
                                 ),
-                                in: 50...100,
-                                step: 5
+                                in: 10...100,
+                                step: 1
                             )
                             .frame(width: 190)
 
@@ -244,6 +252,8 @@ struct ChargingSettingsView: View {
                             )
                         }
                         .buttonStyle(AidenteActionButtonStyle(colors: AidenteTheme.dashboardColors))
+                        .disabled(capabilities.adapterChargeControl || capabilities.nativeChargeControl)
+                        .help(AidenteL10n.t("仅在支持独立充电控制时可用", "Requires independent charge control"))
 
                         Button {
                             if chargeManager.manualPauseActive {
@@ -268,6 +278,7 @@ struct ChargingSettingsView: View {
                     }
                 }
 
+                if !capabilities.nativeChargeControl {
                 AidenteCard(
                     "自动放电",
                     subtitle: AidenteL10n.t("接入电源或降低上限时，若高出目标超过 1%，主动放电至目标；默认关闭。", "When connecting power or lowering the limit, discharge if more than 1% above target. Off by default."),
@@ -287,6 +298,7 @@ struct ChargingSettingsView: View {
                     if !hasAdapterControl {
                         AidenteNotice(text: "当前设备不支持适配器控制。")
                     }
+                }
                 }
 
                 AidenteCard(
@@ -318,6 +330,7 @@ struct ChargingSettingsView: View {
                     )
                 }
 
+                if !capabilities.nativeChargeControl {
                 AidenteCard(
                     "电池校准",
                     subtitle: "充至 100% → 放电 → 再充满 → 满电保持 → 恢复原上限。",
@@ -414,6 +427,7 @@ struct ChargingSettingsView: View {
                     }
                 }
 
+                }
                 AidenteCard(
                     "高温保护",
                     subtitle: "温度超过阈值时暂停充电，并通过五分钟迟滞避免频繁切换。",

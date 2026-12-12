@@ -234,4 +234,17 @@ if localService {
 listener.delegate = delegate
 listener.resume()
 
+// Restore power on launchctl bootout / normal service termination.
+let terminationSources = [SIGTERM, SIGINT].map { number -> DispatchSourceSignal in
+    signal(number, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+    source.setEventHandler {
+        helper.restoreDefaults { success, message in
+            if !success { logger.error("TERMINATION_RESTORE_FAILED \(message ?? "unknown", privacy: .public)") }
+            exit(success ? 0 : 1)
+        }
+    }
+    source.resume()
+    return source
+}
 dispatchMain()

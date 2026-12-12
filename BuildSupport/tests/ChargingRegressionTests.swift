@@ -32,7 +32,10 @@ final class SimulatedFirmware: FirmwareLimitRegisters {
 }
 
 final class SimulatedBattery: BatteryPowerControlling {
-    let capabilities = BatteryCapabilities(inhibitChargeControl: true, forceDischargeControl: true)
+    let capabilities: BatteryCapabilities
+    init(capabilities: BatteryCapabilities = BatteryCapabilities(inhibitChargeControl: true, forceDischargeControl: true)) {
+        self.capabilities = capabilities
+    }
     var inhibited = false
     var discharging = false
     var ignoreWrites = false
@@ -59,6 +62,23 @@ final class SimulatedBattery: BatteryPowerControlling {
             precondition(condition(), name)
             checks += 1
         }
+        let oldRegistry: [String: Any] = ["AppleRawCurrentCapacity": 3279, "AppleRawMaxCapacity": 6000]
+        let newRegistry: [String: Any] = ["BatteryData": ["AppleRawCurrentCapacity": 3279, "AppleRawMaxCapacity": 6000]]
+        check(BatteryRegistryValues.rawPercentage(in: oldRegistry) == 54.65, "Legacy raw battery layout remains usable")
+        check(BatteryRegistryValues.rawPercentage(in: newRegistry) == 54.65, "macOS 27.2 nested raw battery layout remains usable")
+        check(BatteryRegistryValues.rawPercentage(in: [:]) == nil, "Missing raw capacity is not zero percent")
+        check(BatteryRegistryValues.physicalAdapterConnected(raw: Data([4])) == true, "Observed port 04 remains physically connected while CHIE cuts power")
+        check(BatteryRegistryValues.physicalAdapterConnected(raw: Data([255])) == false, "Observed signed ff means cable unplugged")
+        check(BatteryRegistryValues.physicalAdapterConnected(raw: Data([0])) == false, "Port zero is not a physical connection")
+        check(BatteryRegistryValues.physicalAdapterConnected(raw: Data()) == nil, "Absent cable telemetry falls back instead of inventing state")
+        check(BatteryRegistryValues.nestedTemperatureCelsius(["Temperature": 2750]) == 27.5,
+              "New pack temperature uses centi-Celsius, verified against TB0T")
+        check(BatteryRegistryValues.nestedTemperatureCelsius(["Temperature": 3150]) == 31.5,
+              "Nested temperature must not use the old decikelvin conversion")
+        check(BatteryRegistryValues.nestedTemperatureCelsius([:]) == nil, "Missing temperature is not zero degrees")
+        check(BatteryRegistryValues.nestedTemperatureCelsius(["Temperature": Double.nan]) == nil, "Invalid temperature is not accepted")
+        check(BatteryRegistryValues.rawPercentage(in: ["BatteryData": ["AppleRawCurrentCapacity": 1, "AppleRawMaxCapacity": 0]]) == nil,
+              "Invalid full capacity must fail safe")
         var normal = ChargeLimitPolicy()
         var firmwareHold = FirmwareHoldPolicy()
         check(firmwareHold.upper(charging: false, ceiling: 60, percentage: 90) == 90, "Above-target hold must not force discharge to configured ceiling")
@@ -208,6 +228,115 @@ final class SimulatedBattery: BatteryPowerControlling {
         noSleepOverride.sleeping = true
         check(!noSleepOverride.effective.charging, "Manual pause survives sleep with sleep option disabled")
 
+        let adapterOnly = SimulatedBattery(capabilities: BatteryCapabilities(inhibitChargeControl: false, forceDischargeControl: true))
+        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 27 {
+            check(adapterOnly.capabilities.nativeChargeControl && !adapterOnly.capabilities.adapterChargeControl,
+                  "macOS 27 must never fall back to cutting AC")
+        }
+        var native = NativeChargePolicy()
+        var nativeRequest = ChargingPowerPolicy()
+        nativeRequest.managed = true
+        nativeRequest.chargeCeiling = 70
+        nativeRequest.rechargeBelow = 65
+        for level in [50, 69, 70, 69, 68, 65, 64] {
+            nativeRequest.charging = level < 70
+            check(native.target(nativeRequest, displayed: level, connected: true) == 70,
+                  "A normal target is constant across the old cycling band")
+        }
+        nativeRequest.chargeCeiling = 52
+        check(native.target(nativeRequest, displayed: 70, connected: true) == 70, "Lowering the target must not drain the battery")
+        check(native.target(nativeRequest, displayed: 69, connected: true) == 70, "Avoid chasing a small drop")
+        check(native.target(nativeRequest, displayed: 52, connected: true) == 52, "Apply deferred target after a natural drop")
+        nativeRequest.chargeCeiling = 77
+        nativeRequest.adapterHold = true
+        check(native.target(nativeRequest, displayed: 59, connected: true) == 59, "Manual hold captures macOS percentage")
+        check(native.target(nativeRequest, displayed: 58, connected: true) == 59, "Hold does not chase falling capacity")
+        nativeRequest.adapterHold = false
+        nativeRequest.sleeping = true
+        nativeRequest.stopWhileSleeping = true
+        check(native.target(nativeRequest, displayed: 58, connected: true) == 58, "Sleep never cuts AC")
+        nativeRequest.sleeping = false
+        check(native.target(nativeRequest, displayed: 58, connected: true) == 77, "Wake restores the target")
+        check(native.target(nativeRequest, displayed: 45, connected: false) == 77, "Unplugged drain cannot lower next charge target")
+        nativeRequest.chargeCeiling = 100
+        check(native.target(nativeRequest, displayed: 52, connected: true) == 100, "Top-up releases the ceiling")
+        let registrations = try NativeLimitRegistration.targets("""
+        Battery level limits:
+        (
+          { Terminated = 0; chargeSocLimitSoc = 70; chargeSocLimitReason = manualChargeLimit; chargeSocLimitOwner = 457; },
+          { Terminated = 1; chargeSocLimitSoc = 80; chargeSocLimitReason = manualChargeLimit; },
+          { Terminated = 0; chargeSocLimitSoc = 90; chargeSocLimitReason = other; }
+        )
+        """)
+        check(registrations == [70], "Only live manual registrations verify the requested target")
+        check((try? NativeLimitRegistration.targets("No battery level limits set")) == [], "Recognize an explicit release")
+        check((try? NativeLimitRegistration.targets("Battery level limits: ({ Terminated = 0; })")) == nil,
+              "Unrecognized output must not verify release")
+        try adapterOnly.applyAdapterState(enabled: false)
+        check(adapterOnly.writes == ["discharge=true"], "Adapter fallback must never touch denied charge registers")
+        adapterOnly.writes = []
+        try adapterOnly.applyAdapterState(enabled: false)
+        check(adapterOnly.writes.isEmpty, "Stable adapter hold avoids repeated writes")
+        try adapterOnly.applyAdapterState(enabled: true)
+        check(!adapterOnly.discharging && adapterOnly.writes == ["discharge=false"], "Adapter restoration is independently verified")
+        adapterOnly.ignoreWrites = true
+        do {
+            try adapterOnly.applyAdapterState(enabled: false)
+            preconditionFailure("Ignored adapter writes must not report success")
+        } catch SMCBatteryError.stateVerificationFailed { checks += 1 }
+        let noControl = SimulatedBattery(capabilities: BatteryCapabilities(inhibitChargeControl: false, forceDischargeControl: false))
+        do {
+            try noControl.applyAdapterState(enabled: false)
+            preconditionFailure("No adapter capability must fail")
+        } catch SMCBatteryError.unsupportedCapability { checks += 1 }
+        var adapterRequest = ChargingPowerPolicy()
+        adapterRequest.managed = true
+        for upper in 10...99 {
+            for range in 1...20 {
+                adapterRequest.chargeCeiling = upper
+                adapterRequest.rechargeBelow = max(5, upper - range)
+                let middle = Double(upper + adapterRequest.rechargeBelow) / 2
+                check(!AdapterChargePolicy.adapterEnabled(policy: adapterRequest, percentage: Double(upper), currentlyEnabled: true),
+                      "Every custom upper limit cuts adapter power")
+                check(AdapterChargePolicy.adapterEnabled(policy: adapterRequest, percentage: Double(adapterRequest.rechargeBelow), currentlyEnabled: false),
+                      "Every lower threshold restores adapter power")
+                check(AdapterChargePolicy.adapterEnabled(policy: adapterRequest, percentage: middle, currentlyEnabled: true),
+                      "Hysteresis does not cut early")
+                check(!AdapterChargePolicy.adapterEnabled(policy: adapterRequest, percentage: middle, currentlyEnabled: false),
+                      "Hysteresis does not reconnect early")
+            }
+        }
+        adapterRequest.chargeCeiling = 73
+        adapterRequest.rechargeBelow = 68
+        adapterRequest.charging = false
+        check(AdapterChargePolicy.adapterEnabled(policy: adapterRequest, percentage: 68, currentlyEnabled: false),
+              "Fresh daemon telemetry resumes below threshold even if the GUI request is stale")
+        adapterRequest.adapterHold = true
+        check(!AdapterChargePolicy.adapterEnabled(policy: adapterRequest, percentage: 50, currentlyEnabled: true),
+              "Manual/thermal hold overrides normal recharge threshold")
+        check(AdapterChargePolicy.adapterEnabled(policy: adapterRequest, percentage: 5, currentlyEnabled: false),
+              "Low reserve overrides a manual hold")
+        adapterRequest.adapterHold = false
+        adapterRequest.sleeping = true
+        adapterRequest.stopWhileSleeping = true
+        check(!AdapterChargePolicy.adapterEnabled(policy: adapterRequest, percentage: 60, currentlyEnabled: true),
+              "Sleep pause cuts adapter power before acknowledging sleep")
+        adapterRequest.sleeping = false
+        check(AdapterChargePolicy.adapterEnabled(policy: adapterRequest, percentage: 60, currentlyEnabled: false),
+              "Wake uses fresh lower threshold and reconnects")
+        for invalid in [Double.nan, Double.infinity, -1, 101] {
+            check(AdapterChargePolicy.adapterEnabled(policy: adapterRequest, percentage: invalid, currentlyEnabled: false),
+                  "Invalid telemetry restores adapter power")
+        }
+        check(AdapterChargePolicy.adapterEnabled(policy: adapterRequest, percentage: nil, currentlyEnabled: false),
+              "Missing telemetry restores adapter power")
+        adapterRequest.managed = false
+        check(AdapterChargePolicy.adapterEnabled(policy: adapterRequest, percentage: 80, currentlyEnabled: false),
+              "Disabling management restores adapter power")
+        adapterRequest.managed = true
+        adapterRequest.chargeCeiling = 100
+        check(AdapterChargePolicy.adapterEnabled(policy: adapterRequest, percentage: 100, currentlyEnabled: false),
+              "A full-charge request leaves adapter enabled")
         let hardware = SimulatedBattery()
         hardware.discharging = true
         try hardware.applyPowerState(charging: false, adapter: true)

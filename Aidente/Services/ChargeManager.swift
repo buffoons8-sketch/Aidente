@@ -81,6 +81,8 @@ class ChargeManager {
         let resetOnDisconnect: Bool
         let chargeCeiling: Int
         let rechargeBelow: Int
+        let adapterHold: Bool
+        let useHardwarePercentage: Bool
     }
     private var pendingPowerRequest: PowerRequest?
     private var appliedPowerRequest: PowerRequest?
@@ -100,6 +102,9 @@ class ChargeManager {
     private var adapterControlError: String?
 
     var chargeLimitOverrideActive: Bool { topUpActive }
+    var usesAdapterChargeControl: Bool { batteryService.deviceCapabilities.adapterChargeControl }
+    var usesNativeChargeControl: Bool { batteryService.deviceCapabilities.nativeChargeControl }
+    private var nativeStatus: NativeLimitStatus?
     var controlDiagnostics: [String: String] {
         [
             "sleeping": String(isSystemSleeping),
@@ -109,6 +114,11 @@ class ChargeManager {
             "appliedAdapter": appliedPowerRequest.map { String($0.adapter) } ?? "unverified",
             "reachedLimit": String(limitPolicy.reachedLimit),
             "automaticDischargeActive": String(limitPolicy.automaticDischargeActive),
+            "adapterChargeControl": String(usesAdapterChargeControl),
+            "nativeChargeControl": String(usesNativeChargeControl),
+            "nativeTarget": nativeStatus.map { String($0.target) } ?? "unknown",
+            "nativeRegistered": nativeStatus.map { String($0.registered) } ?? "unknown",
+            "powerHoldVerified": String(powerHoldVerified),
         ]
     }
     private var powerFlowError: String?
@@ -123,7 +133,37 @@ class ChargeManager {
         return AidenteL10n.controlError(rawError)
     }
     var operationStatusTitle: String {
+        if usesNativeChargeControl, nativeStatus?.fullChargeOverride == true,
+           batteryService.adapterMetrics.adapterConnected, Defaults[.manageCharging] {
+            return AidenteL10n.t("macOS 正在校准充满", "macOS full-charge override")
+        }
         if controlError != nil { return AidenteL10n.t("充电控制未生效") }
+        if usesNativeChargeControl, let request = pendingPowerRequest, request.managed,
+           batteryService.adapterMetrics.adapterConnected {
+            guard appliedPowerRequest == request, let nativeStatus, nativeStatus.registered else {
+                return AidenteL10n.t("等待系统应用上限", "Waiting for macOS")
+            }
+            if !request.adapter { return operationStatus.title }
+            if powerHoldVerified {
+                return AidenteL10n.t("外接供电 · 已停充", "On AC · Charging paused")
+            }
+            if !request.charging { return AidenteL10n.t("正在确认停充", "Verifying hold") }
+            if batteryService.metrics.isCharging { return operationStatus.title }
+            return AidenteL10n.t("由 macOS 管理补电", "macOS controls recharge")
+        }
+        if usesAdapterChargeControl, let request = pendingPowerRequest, request.managed {
+            let percentage = Defaults[.useHardwarePercentage]
+                ? batteryService.controlState.hardwareBatteryPercentage : batteryService.controlState.batteryPercentage
+            if percentage <= 5 { return AidenteL10n.t("适配器模式：低电量保护", "Adapter mode: low-battery protection") }
+            if heatProtectionPaused { return AidenteL10n.t("适配器模式：高温保护中", "Adapter mode: thermal protection") }
+            if manualPauseActive { return AidenteL10n.t("适配器模式：手动暂停，电池供电", "Adapter mode: manual pause, battery power") }
+            if batteryService.metrics.isCharging {
+                return AidenteL10n.t("适配器模式：正在充电", "Adapter mode: charging")
+            }
+            return batteryService.metrics.externalConnected
+                ? AidenteL10n.t("适配器模式：外接电源可用", "Adapter mode: external power available")
+                : AidenteL10n.t("适配器模式：电池供电", "Adapter mode: battery power")
+        }
         if let request = pendingPowerRequest, request.managed, !request.charging,
            request.adapter, batteryService.adapterMetrics.adapterConnected, !powerHoldVerified {
             return AidenteL10n.t("暂停供电状态待确认", "Verifying charging hold and power flow")
@@ -200,7 +240,7 @@ class ChargeManager {
         logger.info("Executing scheduled task: \(task.summary)")
         switch task.action {
         case .setChargeLimit:
-            Defaults[.chargeLimit] = min(max(task.value, 20), 100)
+            Defaults[.chargeLimit] = min(max(task.value, 10), 100)
             resumeNormalManagement()
         case .startCalibration:
             startCalibration()
@@ -258,8 +298,11 @@ class ChargeManager {
         }
 
         let batteryPercentage =
-            Defaults[.useHardwarePercentage]
+            !usesNativeChargeControl && Defaults[.useHardwarePercentage]
             ? controlState.hardwareBatteryPercentage : controlState.batteryPercentage
+        if (usesAdapterChargeControl || usesNativeChargeControl) && calibrationStage != .idle {
+            cancelCalibration(reevaluate: false)
+        }
         advanceCalibrationIfNeeded(batteryPercentage: batteryPercentage)
 
         var desiredCharging = false
@@ -322,6 +365,10 @@ class ChargeManager {
                     "The \(target)% discharge target has been reached"
                 )
             }
+        } else if usesNativeChargeControl {
+            desiredCharging = batteryPercentage < chargeLimit
+            desiredLED = Defaults[.manageMagSafeLED] ? (desiredCharging ? .orange : .green) : nil
+            operationStatus = desiredCharging ? .charging : .paused
         } else {
             let target = limitPolicy.evaluate(
                 percentage: batteryPercentage, limit: chargeLimit,
@@ -519,13 +566,17 @@ class ChargeManager {
 
     private func requestPower(charging: Bool, adapter: Bool, managed: Bool, reason: String? = nil) {
         let normalLimit = calibrationStage == .idle && !topUpActive
-        let ceiling = normalLimit ? min(100, max(20, Defaults[.chargeLimit])) : 100
-        let range = normalLimit && Defaults[.sailingMode] ? max(2, Defaults[.sailingModeLimit]) : 2
+        let ceiling = usesNativeChargeControl && !adapter
+            ? min(100, max(20, Defaults[.forcedDischargeTarget]))
+            : normalLimit ? min(100, max(10, Defaults[.chargeLimit])) : 100
+        let range = normalLimit && Defaults[.sailingMode] ? max(usesAdapterChargeControl ? 1 : 2, Defaults[.sailingModeLimit]) : 2
         pendingPowerRequest = PowerRequest(
             charging: charging, adapter: adapter, managed: managed,
             stopWhileSleeping: Defaults[.stopChargingWhileSleeping],
             resetOnDisconnect: !Defaults[.stopChargingWhenAppClosed],
-            chargeCeiling: ceiling, rechargeBelow: max(0, ceiling - range)
+            chargeCeiling: ceiling, rechargeBelow: max(usesAdapterChargeControl ? 5 : 0, ceiling - range),
+            adapterHold: manualPauseActive || heatProtectionPaused,
+            useHardwarePercentage: !usesNativeChargeControl && Defaults[.useHardwarePercentage]
         )
         guard powerTask == nil else { return }
         guard pendingPowerRequest != appliedPowerRequest
@@ -535,22 +586,29 @@ class ChargeManager {
             defer { powerTask = nil }
             while !Task.isCancelled, let request = pendingPowerRequest {
                 do {
-                    try await batteryService.applyPowerPolicy(
+                    let status = try await batteryService.applyPowerPolicy(
                         charging: request.charging, adapter: request.adapter, managed: request.managed,
                         stopWhileSleeping: request.stopWhileSleeping,
                         resetOnDisconnect: request.resetOnDisconnect,
-                        chargeCeiling: request.chargeCeiling, rechargeBelow: request.rechargeBelow
+                        chargeCeiling: request.chargeCeiling, rechargeBelow: request.rechargeBelow,
+                        adapterHold: request.adapterHold, useHardwarePercentage: request.useHardwarePercentage
                     )
-                    let changed = appliedPowerRequest != request
+                    let changed = appliedPowerRequest != request || nativeStatus != status
+                    nativeStatus = status
                     appliedPowerRequest = request
                     lastPowerApplication = Date()
                     guard pendingPowerRequest == request else { continue }
                     clearControlErrors()
                     batteryService.scheduleSinglePoll()
-                    if request.charging { sendChargingStateNotification(charging: true, reason: reason) }
+                    if request.charging && (!usesNativeChargeControl || batteryService.metrics.isCharging) {
+                        sendChargingStateNotification(charging: true, reason: reason)
+                    }
                     if changed { schedulePowerVerification(request) }
                 } catch {
                     appliedPowerRequest = nil
+                    nativeStatus = nil
+                    verificationTask?.cancel()
+                    powerHoldVerified = false
                     guard pendingPowerRequest == request else { continue }
                     chargingControlError = AidenteL10n.t(
                         "充电控制未生效：\(error.localizedDescription)",
@@ -568,7 +626,8 @@ class ChargeManager {
         verificationTask?.cancel()
         powerFlowError = nil
         powerHoldVerified = false
-        guard request.managed, !request.charging, request.adapter else { return }
+        guard !usesAdapterChargeControl, request.managed, !request.charging, request.adapter else { return }
+        if usesNativeChargeControl && (nativeStatus?.registered != true || nativeStatus?.fullChargeOverride == true) { return }
         verificationTask = Task { [weak self] in
             var verification = ChargeHoldVerification()
             var lastSample: Date?
@@ -590,7 +649,15 @@ class ChargeManager {
                     continue
                 }
                 lastSample = sampleDate
-                switch verification.sample(batteryPower: batteryService.metrics.batteryPower) {
+                let metrics = batteryService.metrics
+                let adapterPower = batteryService.adapterMetrics.adapterPower
+                guard metrics.batteryVoltage > 0, metrics.batteryPower.isFinite,
+                      abs(metrics.batteryPower) > 1 || (adapterPower.isFinite && adapterPower > 1) else {
+                    verification = ChargeHoldVerification()
+                    powerHoldVerified = false
+                    continue
+                }
+                switch verification.sample(batteryPower: metrics.batteryPower) {
                 case .pending: powerHoldVerified = false
                 case .held:
                     powerHoldVerified = true
@@ -708,6 +775,10 @@ class ChargeManager {
     }
 
     func startCalibration() {
+        guard !usesAdapterChargeControl && !usesNativeChargeControl else {
+            chargingControlError = AidenteL10n.t("当前模式不支持自动校准", "Automatic calibration is unavailable in this mode")
+            return
+        }
         Defaults[.calibrationOriginalLimit] = Defaults[.chargeLimit]
         Defaults[.calibrationHoldUntil] = 0
         setTopUpActive(false)
@@ -865,7 +936,7 @@ class ChargeManager {
         switch action {
         case "set-limit":
             if let value {
-                Defaults[.chargeLimit] = min(max(value, 20), 100)
+                Defaults[.chargeLimit] = min(max(value, 10), 100)
                 resumeNormalManagement()
             }
         case "top-up":

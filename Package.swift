@@ -42,14 +42,24 @@ let package = Package(
                 "Info.plist",
             ]
         ),
+        .target(
+            name: "NativePowerUI",
+            path: "ChargingHelper",
+            sources: ["NativePowerUI.m"],
+            publicHeadersPath: "."
+        ),
         .executableTarget(
             name: "AidenteControl",
             dependencies: [
                 "AidenteShared",
                 "smc_power",
+                "NativePowerUI",
+                .product(name: "SMCKit", package: "SMCKit"),
             ],
             path: "ChargingHelper",
             exclude: [
+                "NativePowerUI.h",
+                "NativePowerUI.m",
                 "ChargingHelperProtocol.swift",
                 "com.aidente.app.control.plist",
             ]

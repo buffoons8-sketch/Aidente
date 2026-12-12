@@ -3,12 +3,12 @@ import SMCKit
 import smc_power
 
 do {
-    let keys: [FourCharCode] = ["CH0B", "CH0C", "CHTE", "CH0I", "CHIE", "bfF0", "bfD0", "bfE0"]
+    let keys: [FourCharCode] = ["CH0B", "CH0C", "CHTE", "CH0I", "CHIE", "AC-W", "bfF0", "bfD0", "bfE0"]
     for key in keys {
         do {
             let info = try SMCKit.shared.getKeyInformation(key)
             print("key=\(key.toString()) type=\(info.type.toString()) size=\(info.size)")
-            if ["bfF0", "bfD0", "bfE0"].contains(key.toString()) {
+            if ["bfF0", "bfD0", "bfE0", "CHIE", "AC-W"].contains(key.toString()) {
                 print("value=\(try SMCKit.shared.readData(key).map { String(format: "%02x", $0) }.joined())")
             }
         } catch {
@@ -33,6 +33,11 @@ do {
     print("chargingControl=\(battery.capabilities.inhibitChargeControl)")
     print("adapterControl=\(battery.capabilities.forceDischargeControl)")
     print("chargingBackend=\(battery.chargingControlKey)")
+    print("adapterChargeControl=\(battery.usesAdapterChargeControl)")
+    print("nativeChargeControl=\(battery.capabilities.nativeChargeControl)")
+    print("physicalExternalConnected=\(try SMCBattery.physicalExternalPowerConnected())")
+    print("externalConnected=\(try SMCBattery.externalPowerConnected())")
+    print("displayedPercentage=\(try SMCBattery.controlPercentage(useHardware: false))")
 
     if battery.capabilities.inhibitChargeControl {
         print("chargingInhibited=\(try battery.getChargingInhibited())")

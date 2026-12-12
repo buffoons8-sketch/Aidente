@@ -78,10 +78,38 @@ Firmware-specific sleep persistence
 must still be checked on affected machines; this is not a blanket compatibility
 claim for all macOS 26/27 firmware.
 
-Newer firmware shipped with macOS 15.8/26.7 and macOS 27 betas may remove or
-restrict charging registers. Aidente reports the unsupported control instead of
-silently substituting adapter disconnection (which would cycle the battery).
-Re-registering the helper cannot grant Apple's private firmware entitlements.
+## Native charging on macOS 27 (local build 6.1 / 21)
+
+When direct charge registers are inaccessible on macOS 27, the existing
+privileged helper requests a single macOS charge limit through PowerUI.
+Settings, dashboard and CLI use the macOS percentage and accept 10–100%
+in 1% steps. Choosing 100% releases the limit. The system decides when
+to recharge and may occasionally charge fully for calibration.
+
+Lowering the target while plugged in requests a temporary hold at the current
+level. The saved limit remains available for the next charge. Manual pause,
+thermal protection and sleep pause also request native holds. Selecting
+Discharge explicitly allows macOS to drain toward a lower target. The custom
+sailing interval, automatic discharge and automatic calibration are unavailable
+in native mode. Other hardware with usable direct controls retains its own policy.
+
+The daemon snapshots the two original limit settings before first use, checks
+the target reported by PowerUI and its live registration in pmset, and
+restores the snapshot when management is disabled. The app also checks
+fresh adapter and battery power before confirming an AC hold. The private
+interface may change in future system updates. Native control errors are
+reported without switching to the adapter cycling strategy.
+
+The built-in macOS slider offers 80–100%. Exact targets on macOS 27 use
+the PowerUI preference and notification mechanism described by
+[batt](https://github.com/charlie0129/batt/pull/166). No restart of powerd
+or alteration of system protections is required. The previous AC cycling
+fallback remains restricted to earlier systems with only an adapter switch.
+
+The compatibility update also reads raw capacities from nested BatteryData,
+distinguishes a physical cable from a software adapter cut using signed AC-W
+port data, and decodes nested pack temperatures in centi-Celsius. The legacy
+top-level temperature path retains its decikelvin conversion.
 
 ## Requirements
 

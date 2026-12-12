@@ -45,6 +45,8 @@ class MenuViewModel {
     var forceDischargeActive: Bool { chargeManager.forceDischargeActive }
     var manualPauseActive: Bool { chargeManager.manualPauseActive }
     var calibrationActive: Bool { chargeManager.calibrationStage != .idle }
+    var usesNativeChargeControl: Bool { chargeManager.usesNativeChargeControl }
+    var calibrationAvailable: Bool { !chargeManager.usesAdapterChargeControl && !usesNativeChargeControl }
     var operationStatusText: String { chargeManager.operationStatusTitle }
     var hasControlError: Bool { chargeManager.controlError != nil }
     var manageChargingEnabled: Bool { Defaults[.manageCharging] }
@@ -176,7 +178,7 @@ class MenuViewModel {
     }
 
     private func updateFormattedValues(from metrics: BatteryMetrics, adapter: AdapterMetrics) {
-        let useHardware = Defaults[.useHardwarePercentage]
+        let useHardware = !usesNativeChargeControl && Defaults[.useHardwarePercentage]
         let percentage =
             useHardware
             ? metrics.hardwareBatteryPercentage : metrics.batteryPercentage
