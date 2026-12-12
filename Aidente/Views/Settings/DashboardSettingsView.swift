@@ -19,12 +19,12 @@ struct DashboardSettingsView: View {
         AidenteSettingsPage {
             AidenteCard(
                 "状态信息",
-                subtitle: "选择菜单栏下拉面板中显示的系统与电池信息。",
+                subtitle: "选择要在主菜单中显示的信息。",
                 icon: "gauge.with.dots.needle.67percent",
                 colors: AidenteTheme.dashboardColors
             ) {
                 AidenteSettingToggle(
-                    "电源来源",
+                    "供电来源",
                     icon: "powerplug.fill",
                     colors: [AidenteTheme.ocean, AidenteTheme.sky],
                     isOn: $showPowerSource
@@ -32,6 +32,7 @@ struct DashboardSettingsView: View {
                 AidenteRowDivider()
                 AidenteSettingToggle(
                     "剩余使用时间",
+                    subtitle: "接电且未充电时，显示电池功率。",
                     icon: "hourglass.bottomhalf.filled",
                     colors: AidenteTheme.automationColors,
                     isOn: $showTimeTillDischarge
@@ -54,7 +55,7 @@ struct DashboardSettingsView: View {
 
             AidenteCard(
                 "电池健康",
-                subtitle: "查看电池老化、使用次数和当前温度。",
+                subtitle: "选择要显示的电池健康指标。",
                 icon: "heart.text.square.fill",
                 colors: [AidenteTheme.coral, AidenteTheme.pink]
             ) {
@@ -82,7 +83,7 @@ struct DashboardSettingsView: View {
 
             AidenteCard(
                 "实时功率",
-                subtitle: "显示电池与电源适配器的电压、电流和功率。",
+                subtitle: "在功率图中显示电压和电流。关闭功率图后，改用列表显示读数。",
                 icon: "waveform.path.ecg.rectangle.fill",
                 colors: AidenteTheme.generalColors
             ) {
@@ -102,8 +103,8 @@ struct DashboardSettingsView: View {
             }
 
             AidenteCard(
-                "彩色能量流",
-                subtitle: "用立体流向图展示电源、电池和电脑之间的能量分配。",
+                "功率流向",
+                subtitle: "用箭头显示适配器、电池和 Mac 之间的供电方向。",
                 icon: "point.3.connected.trianglepath.dotted",
                 colors: AidenteTheme.automationColors
             ) {

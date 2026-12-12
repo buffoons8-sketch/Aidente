@@ -261,16 +261,15 @@ struct AidenteIconBadge: View {
 
         ZStack {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(tint.opacity(0.16))
+                .fill(tint.opacity(0.12))
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(tint.opacity(0.34), lineWidth: 1)
+                .strokeBorder(tint.opacity(0.20), lineWidth: 1)
             Image(systemName: icon)
                 .font(.system(size: size * 0.46, weight: .semibold))
                 .symbolRenderingMode(.monochrome)
                 .foregroundStyle(iconTint)
         }
         .frame(width: size, height: size)
-        .shadow(color: tint.opacity(0.16), radius: 4, y: 2)
     }
 }
 
@@ -446,14 +445,15 @@ struct AidenteSettingToggle: View {
                     .font(.system(size: 13, weight: .medium))
                 if let subtitle {
                     Text(AidenteL10n.t(subtitle))
-                        .font(.system(size: 11))
+                        .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
             Spacer(minLength: 12)
 
-            Toggle("", isOn: $isOn)
+            Toggle(AidenteL10n.t(title), isOn: $isOn)
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.small)
@@ -495,8 +495,9 @@ struct AidenteControlRow<Trailing: View>: View {
                     .font(.system(size: 13, weight: .medium))
                 if let subtitle {
                     Text(AidenteL10n.t(subtitle))
-                        .font(.system(size: 11))
+                        .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -524,45 +525,50 @@ struct AidenteNotice: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 9) {
-            AidenteIconBadge(icon: icon, colors: colors, size: 26)
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(colors.last ?? AidenteTheme.amber)
+                .frame(width: 17, height: 16)
             Text(AidenteL10n.t(text))
                 .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary.opacity(0.78))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()
         }
         .padding(10)
         .background(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill((colors.first ?? AidenteTheme.amber).opacity(0.075))
+                .fill((colors.first ?? AidenteTheme.amber).opacity(0.055))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder((colors.first ?? AidenteTheme.amber).opacity(0.20))
+                .strokeBorder((colors.first ?? AidenteTheme.amber).opacity(0.13))
         )
     }
 }
 
 struct AidenteActionButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
     let colors: [Color]
 
-    private var tint: Color { colors.first ?? AidenteTheme.ocean }
+    private var tint: Color { isEnabled ? (colors.first ?? AidenteTheme.ocean) : .secondary }
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12.5, weight: .semibold))
-            .foregroundStyle(.primary)
+            .foregroundStyle(isEnabled ? Color.primary : Color.secondary)
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .background {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(tint.opacity(configuration.isPressed ? 0.13 : 0.20))
+                    .fill(tint.opacity(configuration.isPressed ? 0.21 : 0.11))
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(tint.opacity(0.34), lineWidth: 1)
+                    .strokeBorder(tint.opacity(isEnabled ? 0.21 : 0.10), lineWidth: 1)
             }
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .opacity(isEnabled ? 1 : 0.76)
     }
 }
 

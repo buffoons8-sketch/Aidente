@@ -54,10 +54,10 @@ struct BatteryCapacityChartView: View {
     var body: some View {
         GeometryReader { geometry in
             let plotSize = CGSize(
-                width: max(1, geometry.size.width - 34),
+                width: max(1, geometry.size.width - 41),
                 height: max(1, geometry.size.height - 20)
             )
-            let plotOrigin = CGPoint(x: 30, y: 2)
+            let plotOrigin = CGPoint(x: 37, y: 2)
             let maximumValue = chartMaximum
 
             ZStack(alignment: .topLeading) {
@@ -139,38 +139,38 @@ struct BatteryCapacityChartView: View {
                 }
 
                 Text("\(Int(maximumValue.rounded()))")
-                    .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.tertiary)
-                    .position(x: 14, y: plotOrigin.y + 4)
+                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .position(x: 16, y: plotOrigin.y + 4)
 
                 Text("0")
-                    .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.tertiary)
-                    .position(x: 14, y: plotOrigin.y + plotSize.height - 4)
+                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .position(x: 16, y: plotOrigin.y + plotSize.height - 4)
 
                 Text("mAh")
-                    .font(.system(size: 8.5, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-                    .position(x: 14, y: plotOrigin.y + plotSize.height / 2)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .position(x: 16, y: plotOrigin.y + plotSize.height / 2)
 
                 Text(formattedDate(timeBounds.start))
-                    .font(.system(size: 8.5, weight: .medium))
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(.secondary)
                     .position(
                         x: plotOrigin.x + 20,
                         y: plotOrigin.y + plotSize.height + 11
                     )
 
                 Text(formattedDate(timeBounds.end))
-                    .font(.system(size: 8.5, weight: .medium))
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(.secondary)
                     .position(
                         x: plotOrigin.x + plotSize.width - 20,
                         y: plotOrigin.y + plotSize.height + 11
                     )
 
                 if visibleSamples.count < 2 {
-                    Text(AidenteL10n.t("正在积累容量历史…", "Building capacity history…"))
+                    Text(AidenteL10n.t("记录满两天后显示趋势。", "Building capacity history…"))
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.secondary)
                         .position(

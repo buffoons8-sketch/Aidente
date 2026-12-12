@@ -128,7 +128,9 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                     .id(appLanguage)
                 }
+                .frame(maxWidth: 700, alignment: .leading)
                 .padding(.horizontal, 20)
+                .frame(maxWidth: .infinity)
                 .padding(.top, 16)
                 .padding(.bottom, 14)
                 .background {
@@ -139,7 +141,7 @@ struct SettingsView: View {
                         .fill(.white.opacity(0.14))
                         .frame(height: 1)
                 }
-                .shadow(color: .black.opacity(0.32), radius: 10, y: 5)
+                .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
                 .zIndex(1)
 
                 Group {
@@ -154,7 +156,7 @@ struct SettingsView: View {
                             chargeManager: chargeManager
                         )
                     case .automation:
-                        AutomationSettingsView()
+                        AutomationSettingsView(calibrationAvailable: chargeManager.calibrationAvailable)
                     case .advanced:
                         AdvancedSettingsView(nativeControl: capabilities.nativeChargeControl)
                     case .diagnostics:

@@ -33,7 +33,7 @@ struct GeneralSettingsView: View {
 
             AidenteCard(
                 "界面材质",
-                subtitle: "选择菜单浮层和设置窗口的透明与虚化程度。",
+                subtitle: "调整主菜单和设置窗口的透明度与模糊效果。",
                 icon: "square.on.square",
                 colors: AidenteTheme.dashboardColors
             ) {
@@ -70,13 +70,13 @@ struct GeneralSettingsView: View {
 
             AidenteCard(
                 "启动",
-                subtitle: "让电池保护在登录后自动开始工作。",
+                subtitle: "登录 Mac 时自动运行 Aidente。",
                 icon: "power.circle.fill",
                 colors: AidenteTheme.generalColors
             ) {
                 AidenteSettingToggle(
                     "登录时启动 Aidente",
-                    subtitle: "登录当前账户后自动显示菜单栏图标",
+                    subtitle: "启动后可从菜单栏打开主菜单。",
                     icon: "arrow.up.forward.app.fill",
                     colors: AidenteTheme.generalColors,
                     isOn: $launchAtLogin
@@ -84,13 +84,13 @@ struct GeneralSettingsView: View {
             }
 
             AidenteCard(
-                "主菜单呼出",
-                subtitle: "菜单栏图标被系统折叠时，仍然可以打开完整主菜单。",
+                "主菜单窗口",
+                subtitle: "看不到菜单栏图标时，可以单独打开主菜单。",
                 icon: "macwindow.on.rectangle",
                 colors: AidenteTheme.dashboardColors
             ) {
                 AidenteNotice(
-                    text: "双击“应用程序”文件夹、启动台或聚焦搜索中的 Aidente 图标，即可打开独立主菜单窗口。",
+                    text: "再次从“应用程序”或聚焦搜索打开 Aidente 即可。",
                     icon: "cursorarrow.click.2",
                     colors: AidenteTheme.dashboardColors
                 )
@@ -107,7 +107,7 @@ struct GeneralSettingsView: View {
 
             AidenteCard(
                 "菜单栏实时读数",
-                subtitle: "在电量、当前系统功率或两者同时显示之间切换。",
+                subtitle: "可显示电量、系统功率，或同时显示两者。",
                 icon: "gauge.with.dots.needle.67percent",
                 colors: AidenteTheme.chargingColors
             ) {
@@ -143,7 +143,7 @@ struct GeneralSettingsView: View {
 
                 AidenteSettingToggle(
                     "用颜色显示电池状态",
-                    subtitle: "充电、接通电源、低电量使用不同颜色",
+                    subtitle: "用不同颜色区分充电、接电和低电量状态。",
                     icon: "paintpalette.fill",
                     colors: AidenteTheme.dashboardColors,
                     isOn: $showBatteryStateInStatusIcon
@@ -152,7 +152,7 @@ struct GeneralSettingsView: View {
 
             AidenteCard(
                 "通知",
-                subtitle: "控制 Aidente 何时向你报告充电状态。",
+                subtitle: "选择要接收的充电通知。",
                 icon: "bell.badge.fill",
                 colors: AidenteTheme.automationColors
             ) {
@@ -167,7 +167,7 @@ struct GeneralSettingsView: View {
 
                 AidenteSettingToggle(
                     "充电状态变化时通知",
-                    subtitle: "暂停或恢复充电时发送系统通知",
+                    subtitle: "暂停或恢复充电时发送通知。",
                     icon: "bolt.badge.clock.fill",
                     colors: AidenteTheme.automationColors,
                     isOn: $showChargingStatusChangedNotification

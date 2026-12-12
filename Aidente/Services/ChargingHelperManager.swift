@@ -36,8 +36,8 @@ final class ChargingHelperManager {
         refreshStatus()
         guard isInstalled else {
             throw XPCError.commandFailed(AidenteL10n.t(
-                "后台服务未安装或软件已更新。请在充电管理中点击“修复控制服务”并授权安装；无需开发者账号。",
-                "The control service is missing or needs updating. Click Repair Control Service and authorize installation; no developer account is required."
+                "后台服务需要安装或更新。请在“充电管理”中点按“修复控制服务”，并按系统提示授权。",
+                "In Charging settings, click Repair Control Service and approve the installation or update."
             ))
         }
     }

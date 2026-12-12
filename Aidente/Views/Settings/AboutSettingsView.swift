@@ -36,8 +36,8 @@ struct AboutSettingsView: View {
                                 .foregroundStyle(.secondary)
                             Text(
                                 AidenteL10n.t(
-                                    "版本 \(appVersion)",
-                                    "Version \(appVersion)"
+                                    "版本 \(updateService.currentVersion)",
+                                    "Version \(updateService.currentVersion)"
                                 )
                             )
                                 .font(.caption.weight(.medium))
@@ -51,7 +51,7 @@ struct AboutSettingsView: View {
 
             AidenteCard(
                 "软件更新",
-                subtitle: "从 Aidente 官方 GitHub 发行版安全获取更新。",
+                subtitle: "从 Aidente 的 GitHub 发布页获取正式版。",
                 icon: "arrow.triangle.2.circlepath.circle.fill",
                 colors: [AidenteTheme.sky, AidenteTheme.jade]
             ) {
@@ -96,7 +96,7 @@ struct AboutSettingsView: View {
 
                 AidenteSettingToggle(
                     "自动检查更新",
-                    subtitle: "启动后检查，并每隔六小时检查一次正式发行版",
+                    subtitle: "启动时检查，之后每 6 小时检查一次。",
                     icon: "clock.arrow.2.circlepath",
                     colors: [AidenteTheme.jade, AidenteTheme.sky],
                     isOn: $automaticallyCheckForUpdates
@@ -136,13 +136,13 @@ struct AboutSettingsView: View {
 
             AidenteCard(
                 "安全说明",
-                subtitle: "底层控制始终以设备能力检测和明确授权为前提。",
+                subtitle: "管理充电需要设备支持和管理员授权。",
                 icon: "shield.checkered",
                 colors: AidenteTheme.generalColors
             ) {
                 Text(
                     AidenteL10n.t(
-                        "Aidente 会调整底层电池充电控制。设备不支持某项能力时，软件会自动退回只读监测模式。你可以随时关闭“管理充电”，恢复系统默认充电状态。"
+                        "未启用“管理充电”时仍可查看电池状态。关闭此选项时，Aidente 会尝试恢复系统充电设置并移除后台服务。"
                     )
                 )
                 .foregroundStyle(.secondary)
@@ -192,11 +192,5 @@ struct AboutSettingsView: View {
         .onChange(of: automaticallyCheckForUpdates) { _, _ in
             updateService.automaticCheckPreferenceChanged()
         }
-    }
-
-    private var appVersion: String {
-        Bundle.main.object(
-            forInfoDictionaryKey: "CFBundleShortVersionString"
-        ) as? String ?? "6.0.1"
     }
 }

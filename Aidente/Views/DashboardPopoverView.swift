@@ -9,6 +9,15 @@ struct DashboardPopoverView: View {
 
     @Default(.chargeLimit) private var chargeLimit
     @Default(.manageCharging) private var manageCharging
+    @Default(.showUptime) private var showUptime
+    @Default(.showBatteryMode) private var showBatteryMode
+    @Default(.showPowerSource) private var showPowerSource
+    @Default(.showBatteryHealth) private var showBatteryHealth
+    @Default(.showBatteryCycleCount) private var showBatteryCycleCount
+    @Default(.showTimeTillDischarge) private var showTimeTillDischarge
+    @Default(.showInternalPower) private var showInternalPower
+    @Default(.showExternalPower) private var showExternalPower
+    @Default(.showPowerDistribution) private var showPowerDistribution
     @Default(.showBatteryTemperature) private var showBatteryTemperature
     @Default(.enableHeatProtectionMode) private var heatProtectionEnabled
     @Default(.stopChargingWhileSleeping) private var sleepPauseEnabled
@@ -34,8 +43,13 @@ struct DashboardPopoverView: View {
                 ScrollView {
                     LazyVStack(spacing: 10) {
                         statusHero
-                        powerSummary
-                        batterySummary
+                        if showPowerDistribution || showPowerSource || showInternalPower
+                            || (showExternalPower && viewModel.adapterConnected) {
+                            powerSummary
+                        }
+                        if showBatteryHealth || showBatteryCycleCount || showTimeTillDischarge {
+                            batterySummary
+                        }
                         capacityHistory
                         energyAppRanking
                         careActions
@@ -70,10 +84,24 @@ struct DashboardPopoverView: View {
                         ? AidenteL10n.t("电源已连接")
                         : AidenteL10n.t("正在使用电池")
                 )
-                    .font(.system(size: 23, weight: .bold, design: .rounded))
-                Text(viewModel.batteryModeText)
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+                if showUptime || (showBatteryMode && viewModel.adapterConnected) {
+                    HStack(spacing: 6) {
+                        if showBatteryMode && viewModel.adapterConnected {
+                            Text(viewModel.shortBatteryModeText)
+                        }
+                        if showBatteryMode && viewModel.adapterConnected && showUptime { Text("·") }
+                        if showUptime {
+                            Text(AidenteL10n.t("已运行 \(viewModel.uptimeText)", "Uptime \(viewModel.uptimeText)"))
+                        }
+                    }
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                }
             }
 
             Spacer()
@@ -81,7 +109,7 @@ struct DashboardPopoverView: View {
             if showBatteryTemperature {
                 Label(viewModel.batteryTemperatureText, systemImage: "thermometer.medium")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(AidenteTheme.jade)
+                    .foregroundStyle(.primary.opacity(0.78))
             }
 
             Rectangle()
@@ -116,6 +144,7 @@ struct DashboardPopoverView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(viewModel.operationStatusText)
                         .font(.system(size: 15, weight: .bold))
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(
                         viewModel.adapterConnected
                             ? AidenteL10n.t(
@@ -130,6 +159,7 @@ struct DashboardPopoverView: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 }
 
                 Spacer()
@@ -148,25 +178,14 @@ struct DashboardPopoverView: View {
 
             HStack(spacing: 6) {
                 Circle()
-                    .fill(manageCharging ? AidenteTheme.jade : AidenteTheme.amber)
+                    .fill(manageCharging ? statusTint : Color.secondary)
                     .frame(width: 6, height: 6)
-                    .shadow(
-                        color: manageCharging ? AidenteTheme.jade : AidenteTheme.amber,
-                        radius: 4
-                    )
-                Text(
-                    manageCharging
-                        ? AidenteL10n.t(
-                            "达到 \(displayedChargeLimit)% 后自动暂停充电",
-                            "Charging pauses automatically at \(displayedChargeLimit)%"
-                        )
-                        : AidenteL10n.t(
-                            "只读监测 · 上限会在启用充电管理后生效",
-                            "Read-only monitoring · Enable charging control to apply the limit"
-                        )
-                )
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
+                Text(isAdjustingChargeLimit
+                    ? AidenteL10n.t("松开后保存上限", "Release to save the limit")
+                    : viewModel.chargeLimitHint)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.primary.opacity(0.78))
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer()
             }
         }
@@ -188,7 +207,7 @@ struct DashboardPopoverView: View {
             Rectangle()
                 .fill(statusTint)
                 .frame(width: 2)
-                .shadow(color: statusTint, radius: 8)
+                .opacity(0.78)
                 .padding(.vertical, 1)
         }
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -196,30 +215,29 @@ struct DashboardPopoverView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(.white.opacity(0.12), lineWidth: 1)
         }
-        .shadow(color: statusTint.opacity(0.12), radius: 10, y: 4)
+        .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
     }
 
     private var batterySummary: some View {
         PopoverCompactCard {
             HStack(spacing: 0) {
-                CompactMetric(
-                    title: "电池健康",
-                    value: viewModel.batteryHealthText,
-                    tint: AidenteTheme.jade
-                )
-                CompactDivider()
-                CompactMetric(
-                    title: "循环次数",
-                    value: viewModel.cycleCountText,
-                    tint: AidenteTheme.violet
-                )
-                CompactDivider()
-                CompactMetric(
-                    title: "剩余时间",
-                    value: viewModel.timeRemainingText,
-                    tint: AidenteTheme.amber,
-                    compact: true
-                )
+                if showBatteryHealth {
+                    CompactMetric(title: "电池健康", value: viewModel.batteryHealthText, tint: AidenteTheme.jade)
+                }
+                if showBatteryCycleCount {
+                    if showBatteryHealth { CompactDivider() }
+                    CompactMetric(title: "循环次数", value: viewModel.cycleCountText, tint: .primary)
+                }
+                if showTimeTillDischarge {
+                    if showBatteryHealth || showBatteryCycleCount { CompactDivider() }
+                    let onAC = viewModel.powerSource == .acAdapter && !viewModel.isCharging
+                    CompactMetric(
+                        title: onAC ? "电池功率" : viewModel.isCharging ? "距充满" : "剩余时间",
+                        value: onAC ? viewModel.batteryPowerText : viewModel.timeRemainingText,
+                        tint: .primary,
+                        compact: true
+                    )
+                }
             }
         }
     }
@@ -228,28 +246,52 @@ struct DashboardPopoverView: View {
         PopoverCompactCard {
             VStack(spacing: 8) {
                 HStack {
+                    let hasReadings = showInternalPower || (showExternalPower && viewModel.adapterConnected)
                     Label(
-                        AidenteL10n.t("实时功率分流"),
+                        AidenteL10n.t(showPowerDistribution ? "实时功率分流" : hasReadings ? "实时功率" : "供电来源"),
                         systemImage: "point.3.connected.trianglepath.dotted"
                     )
-                        .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     Spacer()
-                    Text(viewModel.powerSourceText)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary)
+                    if showPowerSource {
+                        Text(viewModel.powerSourceText)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
-                CompactPowerFlowDiagram(
-                    powerSource: viewModel.powerSource,
-                    isCharging: viewModel.isCharging,
-                    adapterPower: viewModel.adapterPower,
-                    systemPower: viewModel.systemPower,
-                    batteryPower: viewModel.batteryPower,
-                    adapterElectricalText: viewModel.adapterElectricalText,
-                    batteryElectricalText: viewModel.batteryElectricalText
-                )
+                if showPowerDistribution {
+                    CompactPowerFlowDiagram(
+                        powerSource: viewModel.powerSource,
+                        isCharging: viewModel.isCharging,
+                        adapterPower: viewModel.adapterPower,
+                        systemPower: viewModel.systemPower,
+                        batteryPower: viewModel.batteryPower,
+                        adapterElectricalText: showExternalPower ? viewModel.adapterElectricalText : nil,
+                        batteryElectricalText: showInternalPower ? viewModel.batteryElectricalText : nil
+                    )
+                } else {
+                    if showExternalPower && viewModel.adapterConnected {
+                        powerReading("适配器", viewModel.adapterElectricalText, viewModel.adapterPower)
+                    }
+                    if showInternalPower {
+                        powerReading("电池", viewModel.batteryElectricalText, viewModel.batteryPower)
+                    }
+                }
             }
         }
+    }
+
+    private func powerReading(_ title: String, _ electrical: String, _ watts: Double) -> some View {
+        HStack {
+            Text(AidenteL10n.t(title))
+            Spacer()
+            Text(electrical).foregroundStyle(.secondary)
+            Text(String(format: "%.2f W", watts))
+                .frame(width: 78, alignment: .trailing)
+        }
+        .font(.system(size: 11.5, weight: .medium))
+        .monospacedDigit()
     }
 
     private var capacityHistory: some View {
@@ -257,7 +299,7 @@ struct DashboardPopoverView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     Label(
-                        AidenteL10n.t("容量与寿命趋势"),
+                        AidenteL10n.t("电池容量趋势"),
                         systemImage: "chart.xyaxis.line"
                     )
                     .font(.system(size: 13, weight: .semibold))
@@ -279,7 +321,7 @@ struct DashboardPopoverView: View {
                     viewModel.batteryHistoryTrackingText,
                     systemImage: "calendar.badge.clock"
                 )
-                .font(.system(size: 9.5, weight: .medium))
+                .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(.secondary)
 
                 HStack(spacing: 0) {
@@ -327,8 +369,8 @@ struct DashboardPopoverView: View {
                         "Capacity values are estimated by macOS from charge and discharge data and are for battery-care reference only."
                     )
                 )
-                .font(.system(size: 9.5))
-                .foregroundStyle(.tertiary)
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -344,9 +386,9 @@ struct DashboardPopoverView: View {
                     )
                         .font(.system(size: 13, weight: .semibold))
                     Spacer()
-                    Text(AidenteL10n.t("按处理器活动实时估算"))
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(.tertiary)
+                    Text(AidenteL10n.t("根据 CPU 使用率估算"))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.secondary)
                 }
 
                 if !viewModel.hasEnergyUsageSample {
@@ -395,13 +437,14 @@ struct DashboardPopoverView: View {
                     Text(viewModel.operationStatusText)
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(statusTint)
+                        .multilineTextAlignment(.trailing)
                 }
 
                 CompactActionRow(
-                    title: "暂停充电",
+                    title: viewModel.manualPauseActive ? "恢复自动管理" : "暂停充电",
                     subtitle: viewModel.manualPauseActive
-                        ? "当前已暂停，点击恢复管理"
-                        : "保持适配器供电，停止电池充入",
+                        ? "按已保存的上限管理充电"
+                        : viewModel.usesAdapterChargeControl ? "暂停期间使用电池供电" : "暂时停止给电池充电",
                     icon: viewModel.manualPauseActive ? "pause.fill" : "pause.circle",
                     tint: AidenteTheme.coral,
                     isOn: viewModel.manualPauseActive,
@@ -421,10 +464,10 @@ struct DashboardPopoverView: View {
                 )
 
                 CompactActionRow(
-                    title: "放电至充电上限",
+                    title: "主动放电",
                     subtitle: AidenteL10n.t(
-                        "使用电池降低至 \(displayedChargeLimit)%",
-                        "Use the battery until it reaches \(displayedChargeLimit)%"
+                        "使用电池供电，目标 \(viewModel.dischargeTarget)%",
+                        "Use battery power down to \(viewModel.dischargeTarget)%"
                     ),
                     icon: "arrow.down.circle.fill",
                     tint: AidenteTheme.ocean,
@@ -434,7 +477,7 @@ struct DashboardPopoverView: View {
 
                 CompactActionRow(
                     title: "电池校准",
-                    subtitle: "执行完整充放电校准流程",
+                    subtitle: viewModel.calibrationAvailable ? "执行完整充放电校准流程" : "当前充电模式不支持手动校准",
                     icon: "arrow.triangle.2.circlepath",
                     tint: AidenteTheme.violet,
                     isOn: viewModel.calibrationActive,
@@ -442,6 +485,7 @@ struct DashboardPopoverView: View {
                 )
                 .disabled(!viewModel.calibrationAvailable)
             }
+            .disabled(!manageCharging)
         }
     }
 
@@ -498,9 +542,8 @@ struct DashboardPopoverView: View {
                 .foregroundStyle(
                     LinearGradient(
                         colors: [
-                            AidenteTheme.violet,
-                            AidenteTheme.jade,
-                            AidenteTheme.pink,
+                            AidenteTheme.sky,
+                            AidenteTheme.mint,
                         ],
                         startPoint: .leading,
                         endPoint: .trailing
@@ -513,13 +556,13 @@ struct DashboardPopoverView: View {
 
             Spacer()
 
-            FooterButton(icon: "arrow.clockwise") {
+            FooterButton(icon: "arrow.clockwise", title: "刷新") {
                 viewModel.refresh()
             }
-            FooterButton(icon: "gearshape.fill") {
+            FooterButton(icon: "gearshape.fill", title: "设置…") {
                 onOpenSettings(.general)
             }
-            FooterButton(icon: "power") {
+            FooterButton(icon: "power", title: "退出 Aidente") {
                 onQuit()
             }
         }
@@ -569,28 +612,17 @@ private struct BatteryChargeLimitControl: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            HStack(alignment: .lastTextBaseline) {
-                HStack(alignment: .lastTextBaseline, spacing: 5) {
-                    Text("\(batteryLevel)%")
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(tint)
-                    Text(AidenteL10n.t("实时电量"))
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
+            HStack(alignment: .firstTextBaseline) {
+                Text(AidenteL10n.t("充电上限"))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.primary.opacity(0.88))
 
                 Spacer()
 
-                HStack(alignment: .lastTextBaseline, spacing: 5) {
-                    Text(AidenteL10n.t("上限"))
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Text("\(chargeLimit)%")
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(AidenteTheme.jade)
-                }
+                Text("\(chargeLimit)%")
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(AidenteTheme.jade)
             }
 
             GeometryReader { geometry in
@@ -613,7 +645,7 @@ private struct BatteryChargeLimitControl: View {
                             )
                         )
                         .frame(width: max(5, batteryWidth), height: 10)
-                        .shadow(color: tint.opacity(0.35), radius: 5)
+                        .shadow(color: tint.opacity(0.16), radius: 3)
 
                     ForEach(1..<10, id: \.self) { tick in
                         Rectangle()
@@ -635,7 +667,7 @@ private struct BatteryChargeLimitControl: View {
                                 Circle()
                                     .strokeBorder(AidenteTheme.jade.opacity(0.75), lineWidth: 2)
                             }
-                            .shadow(color: AidenteTheme.jade.opacity(0.45), radius: 5)
+                            .shadow(color: .black.opacity(0.40), radius: 2)
                     }
                     .frame(width: 18, height: 24)
                     .offset(x: min(max(limitX - 9, 0), width - 18))
@@ -663,8 +695,8 @@ private struct BatteryChargeLimitControl: View {
                 Spacer()
                 Text("100%")
             }
-            .font(.system(size: 9.5, weight: .medium))
-            .foregroundStyle(.tertiary)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
@@ -710,8 +742,8 @@ private struct CompactPowerFlowDiagram: View {
     let adapterPower: Double
     let systemPower: Double
     let batteryPower: Double
-    let adapterElectricalText: String
-    let batteryElectricalText: String
+    let adapterElectricalText: String?
+    let batteryElectricalText: String?
 
     private let nodeWidth: CGFloat = 124
     private let nodeHeight: CGFloat = 54
@@ -846,10 +878,13 @@ private struct CompactPowerFlowDiagram: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(AidenteL10n.t("实时功率分流图", "Live Power Flow Diagram"))
         .accessibilityValue(
-            AidenteL10n.t(
-                "适配器 \(formatted(adapterPower))，\(adapterElectricalText)；系统 \(formatted(systemPower))；电池 \(formatted(batteryPower))，\(batteryElectricalText)",
-                "Adapter \(formatted(adapterPower)), \(adapterElectricalText); system \(formatted(systemPower)); battery \(formatted(batteryPower)), \(batteryElectricalText)"
-            )
+            [
+                AidenteL10n.t("适配器") + " " + formatted(adapterPower),
+                adapterElectricalText,
+                AidenteL10n.t("系统使用") + " " + formatted(systemPower),
+                AidenteL10n.t("电池") + " " + formatted(batteryPower),
+                batteryElectricalText,
+            ].compactMap { $0 }.joined(separator: ", ")
         )
     }
 
@@ -955,12 +990,12 @@ private struct CompactPowerFlowDiagram: View {
                 control2: CGPoint(x: controlX, y: end.y)
             )
         }
-        let width = min(max(CGFloat(sqrt(abs(power))) * 1.15, 3), 8)
+        let width = min(max(CGFloat(sqrt(abs(power))) * 0.85, 2.5), 6)
 
         context.stroke(
             path,
             with: .color(.black.opacity(0.24)),
-            style: StrokeStyle(lineWidth: width + 3, lineCap: .round)
+            style: StrokeStyle(lineWidth: width + 1.5, lineCap: .round)
         )
         context.stroke(
             path,
@@ -1007,7 +1042,7 @@ private struct PowerFlowNode: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(AidenteL10n.t(title))
-                    .font(.system(size: 9.5, weight: .medium))
+                    .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(.secondary)
 
                 Text(String(format: "%.2f W", abs(power)))
@@ -1019,9 +1054,9 @@ private struct PowerFlowNode: View {
 
                 if let electricalText {
                     Text(electricalText)
-                        .font(.system(size: 9, weight: .semibold, design: .rounded))
+                        .font(.system(size: 10, weight: .medium, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(tint.opacity(0.92))
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.76)
                 }
@@ -1036,10 +1071,9 @@ private struct PowerFlowNode: View {
                 .fill(.black.opacity(0.19))
                 .overlay {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .strokeBorder(tint.opacity(0.30), lineWidth: 1)
+                        .strokeBorder(tint.opacity(0.21), lineWidth: 1)
                 }
         }
-        .shadow(color: tint.opacity(0.12), radius: 5, y: 2)
     }
 }
 
@@ -1129,13 +1163,14 @@ private struct CapacityLegend: View {
                     .frame(width: 10, height: 3)
             }
             Text(AidenteL10n.t(title))
-                .font(.system(size: 9.5, weight: .medium))
+                .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(.secondary)
         }
     }
 }
 
 private struct CompactActionRow: View {
+    @Environment(\.isEnabled) private var isEnabled
     @Default(.appLanguage) private var appLanguage
 
     let title: String
@@ -1167,7 +1202,7 @@ private struct CompactActionRow: View {
 
                 Spacer()
 
-                Text(AidenteL10n.t(isOn ? "开启" : "关闭"))
+                Text(AidenteL10n.t(isEnabled ? (isOn ? "开启" : "关闭") : "不可用"))
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(isOn ? tint : .secondary)
                     .padding(.horizontal, 8)
@@ -1180,6 +1215,7 @@ private struct CompactActionRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .saturation(isEnabled ? 1 : 0)
     }
 }
 
@@ -1308,6 +1344,7 @@ private struct DashboardLinkButton: View {
 
 private struct FooterButton: View {
     let icon: String
+    let title: String
     let action: () -> Void
 
     var body: some View {
@@ -1320,6 +1357,8 @@ private struct FooterButton: View {
                         .fill(.white.opacity(0.10))
                 )
         }
+        .accessibilityLabel(AidenteL10n.t(title))
+        .help(AidenteL10n.t(title))
         .buttonStyle(.plain)
     }
 }

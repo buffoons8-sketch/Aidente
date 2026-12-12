@@ -97,7 +97,7 @@ class MenuBuilder {
         if Defaults[.showPowerSource] {
             items.append(
                 createInfoItem(
-                    label: "电源来源",
+                    label: "供电来源",
                     keyPath: \.powerSourceText,
                     icon: "powerplug.fill",
                     colors: AidenteTheme.generalColors

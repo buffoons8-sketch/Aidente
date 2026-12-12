@@ -3,6 +3,7 @@ import Defaults
 import SwiftUI
 
 struct AutomationSettingsView: View {
+    let calibrationAvailable: Bool
     @Default(.appLanguage) private var appLanguage
 
     @State private var scheduleStore = ScheduleStore.shared
@@ -12,7 +13,7 @@ struct AutomationSettingsView: View {
         AidenteSettingsPage {
             AidenteCard(
                 "计划任务",
-                subtitle: "按设定时间自动调整上限、补电、校准、暂停或放电。错过的任务可在 Mac 唤醒后补做。",
+                subtitle: "按计划管理充电。错过的任务可在 Mac 唤醒后补做。",
                 icon: "calendar.badge.clock",
                 colors: AidenteTheme.automationColors
             ) {
@@ -27,7 +28,7 @@ struct AutomationSettingsView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(AidenteL10n.t("还没有计划任务"))
                                     .font(.headline)
-                                Text(AidenteL10n.t("创建一项任务，让 Aidente 在合适的时间自动照顾电池。"))
+                                Text(AidenteL10n.t("添加任务，指定执行时间和重复频率。"))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -54,12 +55,18 @@ struct AutomationSettingsView: View {
                             .labelsHidden()
                             .toggleStyle(.switch)
                             .tint(task.action.colors.first ?? AidenteTheme.jade)
+                            .accessibilityLabel(task.summary)
 
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(task.summary)
                                     .font(.headline)
+                                if task.action == .startCalibration && !calibrationAvailable {
+                                    Text(AidenteL10n.t("当前充电模式不支持手动校准"))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                                 Text(
-                                    "\(task.nextRun.formatted(.dateTime.locale(Locale(identifier: "zh_CN")).month().day().hour().minute())) · \(task.repeatRule.title)"
+                                    "\(task.nextRun.formatted(.dateTime.locale(Locale(identifier: AidenteL10n.isEnglish ? "en_US" : "zh_CN")).month().day().hour().minute())) · \(task.repeatRule.title)"
                                 )
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -94,21 +101,19 @@ struct AutomationSettingsView: View {
 
             AidenteCard(
                 "Apple 快捷指令",
-                subtitle: "在“快捷指令”中使用“打开 URL”操作，即可控制 Aidente。",
+                subtitle: "在“快捷指令”的“打开 URL”操作中填入以下任一地址。",
                 icon: "wand.and.stars.inverse",
                 colors: AidenteTheme.dashboardColors
             ) {
                 AidenteInsetPanel {
-                    Text(
-                        """
-                        aidente://set-limit?value=80
-                        aidente://top-up
-                        aidente://calibrate
-                        aidente://pause
-                        aidente://discharge?value=70
-                        aidente://resume
-                        """
-                    )
+                    Text([
+                        "aidente://set-limit?value=80",
+                        "aidente://top-up",
+                        calibrationAvailable ? "aidente://calibrate" : nil,
+                        "aidente://pause",
+                        "aidente://discharge?value=70",
+                        "aidente://resume",
+                    ].compactMap { $0 }.joined(separator: "\n"))
                     .font(.system(.body, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
@@ -117,13 +122,14 @@ struct AutomationSettingsView: View {
             }
         }
         .sheet(isPresented: $showingNewTask) {
-            NewScheduleTaskView(isPresented: $showingNewTask)
+            NewScheduleTaskView(isPresented: $showingNewTask, calibrationAvailable: calibrationAvailable)
         }
     }
 }
 
 private struct NewScheduleTaskView: View {
     @Binding var isPresented: Bool
+    let calibrationAvailable: Bool
 
     @State private var action: ScheduleActionKind = .setChargeLimit
     @State private var value = 80
@@ -162,12 +168,15 @@ private struct NewScheduleTaskView: View {
                         colors: action.colors
                     ) {
                         Picker("", selection: $action) {
-                            ForEach(ScheduleActionKind.allCases) { action in
+                            ForEach(ScheduleActionKind.allCases.filter { calibrationAvailable || $0 != .startCalibration }) { action in
                                 Text(action.title).tag(action)
                             }
                         }
                         .labelsHidden()
                         .frame(width: 170)
+                        .onChange(of: action) { _, selected in
+                            if selected == .dischargeTo { value = max(20, value) }
+                        }
                     }
 
                     if action.usesValue {
@@ -182,11 +191,11 @@ private struct NewScheduleTaskView: View {
                             HStack {
                                 Slider(
                                     value: Binding(
-                                        get: { Double(value) },
+                                        get: { Double(action == .dischargeTo ? max(20, value) : value) },
                                         set: { value = Int($0) }
                                     ),
-                                    in: 20...100,
-                                    step: 5
+                                    in: (action == .setChargeLimit ? 10.0 : 20.0)...100,
+                                    step: 1
                                 )
                                 .frame(width: 150)
                                 Text("\(value)%")
@@ -226,8 +235,8 @@ private struct NewScheduleTaskView: View {
 
                     AidenteRowDivider()
                     AidenteSettingToggle(
-                        "错过后尽快补做",
-                        subtitle: "Mac 唤醒并运行 Aidente 后执行",
+                        "补做错过的任务",
+                        subtitle: "下次运行 Aidente 或唤醒 Mac 时执行。",
                         icon: "arrow.clockwise.circle.fill",
                         colors: AidenteTheme.automationColors,
                         isOn: $runAtNextOpportunity

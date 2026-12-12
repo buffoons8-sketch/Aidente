@@ -104,6 +104,7 @@ class ChargeManager {
     var chargeLimitOverrideActive: Bool { topUpActive }
     var usesAdapterChargeControl: Bool { batteryService.deviceCapabilities.adapterChargeControl }
     var usesNativeChargeControl: Bool { batteryService.deviceCapabilities.nativeChargeControl }
+    var calibrationAvailable: Bool { !usesAdapterChargeControl && !usesNativeChargeControl }
     private var nativeStatus: NativeLimitStatus?
     var controlDiagnostics: [String: String] {
         [
@@ -132,22 +133,77 @@ class ChargeManager {
         }
         return AidenteL10n.controlError(rawError)
     }
+
+    var chargeLimitHint: String {
+        guard Defaults[.manageCharging] else {
+            return AidenteL10n.t("开启“管理充电”后，上限才会生效。", "Enable Manage Charging to apply the limit.")
+        }
+        if controlError != nil {
+            return AidenteL10n.t("请在“充电管理”中查看原因。", "Check Charging settings for details.")
+        }
+        if manualPauseActive {
+            return usesAdapterChargeControl
+                ? AidenteL10n.t("暂停期间使用电池供电")
+                : AidenteL10n.t("已手动暂停，可在快捷养护中恢复自动管理。", "Resume automatic control under Quick Care.")
+        }
+        guard batteryService.adapterMetrics.adapterConnected else {
+            return AidenteL10n.t("接入电源后按设定上限管理充电。", "The limit applies when power is connected.")
+        }
+        if operationStatus == .heatProtection {
+            return AidenteL10n.t("电池温度偏高，降温后再检查是否恢复充电。", "The battery is warm. Charging will be reassessed after it cools.")
+        }
+        if topUpActive || calibrationStage != .idle {
+            return AidenteL10n.t("完成后恢复原来的充电上限。", "Your saved limit will be restored when finished.")
+        }
+        if forceDischargeActive {
+            return AidenteL10n.t("已选择主动放电，可在快捷养护中停止。", "You can stop discharging under Quick Care.")
+        }
+        let limit = Defaults[.chargeLimit]
+        if usesNativeChargeControl {
+            if nativeStatus?.fullChargeOverride == true {
+                return AidenteL10n.t("本次由 macOS 决定何时停止充电。", "macOS decides when to stop charging this time.")
+            }
+            guard let request = pendingPowerRequest, request.managed, request.chargeCeiling == limit,
+                  appliedPowerRequest == request, let nativeStatus, nativeStatus.registered else {
+                return AidenteL10n.t("正在等待 macOS 确认上限。", "Waiting for macOS to confirm the limit.")
+            }
+            if limit == 100 {
+                return AidenteL10n.t("已解除上限，充电由 macOS 管理。", "Limit removed. macOS manages charging.")
+            }
+            if nativeStatus.target > limit {
+                return AidenteL10n.t(
+                    "已高于设定上限，系统暂时保持在 \(nativeStatus.target)%，不主动放电。",
+                    "macOS is holding the limit at \(nativeStatus.target)% to avoid discharging."
+                )
+            }
+            if batteryService.metrics.batteryPercentage >= limit {
+                return AidenteL10n.t("已达到上限，macOS 将决定何时补电。", "Limit reached. macOS decides when to recharge.")
+            }
+            return AidenteL10n.t("达到上限后停止充电，保留外接供电。", "Charging stops at the limit with AC connected.")
+        }
+        if usesAdapterChargeControl && limit < 100 {
+            return AidenteL10n.t("达到上限后会切换为电池供电。", "This mode switches to battery power at the limit.")
+        }
+        return AidenteL10n.t("按设定上限自动管理充电。", "Charging follows your saved limit.")
+    }
+
     var operationStatusTitle: String {
+        if controlError != nil { return AidenteL10n.t("充电控制未生效") }
         if usesNativeChargeControl, nativeStatus?.fullChargeOverride == true,
            batteryService.adapterMetrics.adapterConnected, Defaults[.manageCharging] {
-            return AidenteL10n.t("macOS 正在校准充满", "macOS full-charge override")
+            return AidenteL10n.t("macOS 允许充至 100%", "macOS allows a full charge")
         }
-        if controlError != nil { return AidenteL10n.t("充电控制未生效") }
         if usesNativeChargeControl, let request = pendingPowerRequest, request.managed,
            batteryService.adapterMetrics.adapterConnected {
             guard appliedPowerRequest == request, let nativeStatus, nativeStatus.registered else {
                 return AidenteL10n.t("等待系统应用上限", "Waiting for macOS")
             }
             if !request.adapter { return operationStatus.title }
+            if operationStatus == .heatProtection { return operationStatus.title }
             if powerHoldVerified {
                 return AidenteL10n.t("外接供电 · 已停充", "On AC · Charging paused")
             }
-            if !request.charging { return AidenteL10n.t("正在确认停充", "Verifying hold") }
+            if !request.charging { return AidenteL10n.t("正在确认停充状态", "Verifying charging pause") }
             if batteryService.metrics.isCharging { return operationStatus.title }
             return AidenteL10n.t("由 macOS 管理补电", "macOS controls recharge")
         }
@@ -166,7 +222,7 @@ class ChargeManager {
         }
         if let request = pendingPowerRequest, request.managed, !request.charging,
            request.adapter, batteryService.adapterMetrics.adapterConnected, !powerHoldVerified {
-            return AidenteL10n.t("暂停供电状态待确认", "Verifying charging hold and power flow")
+            return AidenteL10n.t("正在确认停充状态", "Verifying charging pause")
         }
         return operationStatus.title
     }
@@ -666,13 +722,13 @@ class ChargeManager {
                 case .charging:
                     powerHoldVerified = false
                     powerFlowError = AidenteL10n.t(
-                        "已请求暂停，但电池仍持续充电；尚未实现限充保持。",
+                        "已请求暂停，但电池仍在充电。",
                         "Charging hold requested, but the battery is still charging."
                     )
                 case .discharging:
                     powerHoldVerified = false
                     powerFlowError = AidenteL10n.t(
-                        "已请求暂停且适配器已连接，但电池仍持续放电。可能受固件或适配器供电能力限制，尚未实现适配器供电保持。",
+                        "已连接电源，但电池仍在放电。可能是适配器功率不足或设备固件限制。",
                         "Hold requested with AC connected, but the battery is still discharging. Firmware or adapter capacity may prevent an AC-powered hold."
                     )
                 }
@@ -775,7 +831,7 @@ class ChargeManager {
     }
 
     func startCalibration() {
-        guard !usesAdapterChargeControl && !usesNativeChargeControl else {
+        guard calibrationAvailable else {
             chargingControlError = AidenteL10n.t("当前模式不支持自动校准", "Automatic calibration is unavailable in this mode")
             return
         }

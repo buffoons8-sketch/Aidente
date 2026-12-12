@@ -46,7 +46,23 @@ class MenuViewModel {
     var manualPauseActive: Bool { chargeManager.manualPauseActive }
     var calibrationActive: Bool { chargeManager.calibrationStage != .idle }
     var usesNativeChargeControl: Bool { chargeManager.usesNativeChargeControl }
-    var calibrationAvailable: Bool { !chargeManager.usesAdapterChargeControl && !usesNativeChargeControl }
+    var calibrationAvailable: Bool { chargeManager.calibrationAvailable }
+    var usesAdapterChargeControl: Bool { chargeManager.usesAdapterChargeControl }
+    var dischargeTarget: Int {
+        min(100, max(20, forceDischargeActive ? Defaults[.forcedDischargeTarget] : Defaults[.chargeLimit]))
+    }
+    var batteryPowerText: String {
+        guard batteryService.metrics.batteryVoltage > 0, batteryPower.isFinite else { return "—" }
+        return String(format: "%.2f W", abs(batteryPower))
+    }
+    var chargeLimitHint: String { chargeManager.chargeLimitHint }
+    var shortBatteryModeText: String {
+        switch powerSource {
+        case .both: return AidenteL10n.t("混合供电", "Mixed power")
+        case .battery: return AidenteL10n.t("电池供电", "Battery power")
+        case .acAdapter: return isCharging ? AidenteL10n.t("正在充电") : AidenteL10n.t("未在充电")
+        }
+    }
     var operationStatusText: String { chargeManager.operationStatusTitle }
     var hasControlError: Bool { chargeManager.controlError != nil }
     var manageChargingEnabled: Bool { Defaults[.manageCharging] }
@@ -409,8 +425,8 @@ class MenuViewModel {
         formatter.timeStyle = .none
         let dateText = formatter.string(from: startDate)
         return AidenteL10n.t(
-            "自 \(dateText) 开始记录 · 每天 1 个数据点",
-            "Tracking since \(dateText) · 1 point per day"
+            "自 \(dateText) 起每日记录",
+            "Recorded daily since \(dateText)"
         )
     }
 

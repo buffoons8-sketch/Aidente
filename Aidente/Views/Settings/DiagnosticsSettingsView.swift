@@ -3,13 +3,14 @@ import SwiftUI
 
 struct DiagnosticsSettingsView: View {
     @Default(.appLanguage) private var appLanguage
+    @Default(.diagnosticSessionID) private var diagnosticSessionID
     @Bindable var diagnosticCenter: DiagnosticCenter
 
     var body: some View {
         AidenteSettingsPage {
             AidenteCard(
                 "问题记录",
-                subtitle: "复现异常时记录关键电池与充电控制状态，最长持续两小时。",
+                subtitle: "记录电池和充电状态，最长 2 小时。",
                 icon: "waveform.badge.magnifyingglass",
                 colors: AidenteTheme.dashboardColors
             ) {
@@ -26,8 +27,8 @@ struct DiagnosticsSettingsView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(
                                 diagnosticCenter.isRecording
-                                    ? AidenteL10n.t("正在记录问题", "Recording Issue")
-                                    : AidenteL10n.t("诊断记录未启动", "Diagnostic Recording Is Off")
+                                    ? AidenteL10n.t("正在记录", "Recording")
+                                    : AidenteL10n.t("未在记录", "Not recording")
                             )
                             .font(.system(size: 14, weight: .semibold))
 
@@ -40,8 +41,8 @@ struct DiagnosticsSettingsView: View {
                             } else {
                                 Text(
                                     AidenteL10n.t(
-                                        "平时不会增加高频采样或后台负担",
-                                        "No extra high-frequency sampling runs while idle"
+                                        "开始记录后，请重现遇到的问题。",
+                                        "Start recording, then reproduce the issue."
                                     )
                                 )
                                 .font(.system(size: 11.5))
@@ -61,7 +62,7 @@ struct DiagnosticsSettingsView: View {
                             Label(
                                 diagnosticCenter.isRecording
                                     ? AidenteL10n.t("停止记录", "Stop Recording")
-                                    : AidenteL10n.t("开始问题记录", "Start Recording"),
+                                    : AidenteL10n.t("开始记录", "Start Recording"),
                                 systemImage: diagnosticCenter.isRecording
                                     ? "stop.fill" : "record.circle"
                             )
@@ -93,12 +94,13 @@ struct DiagnosticsSettingsView: View {
                         Label(AidenteL10n.t("复制编号"), systemImage: "doc.on.doc")
                     }
                     .buttonStyle(AidenteActionButtonStyle(colors: AidenteTheme.generalColors))
+                    .disabled(diagnosticSessionID.isEmpty)
                 }
             }
 
             AidenteCard(
                 "导出诊断包",
-                subtitle: "只在你确认后生成本地 ZIP，Aidente 不会自动上传。",
+                subtitle: "诊断包保存在本机，不会自动上传。",
                 icon: "square.and.arrow.up.on.square.fill",
                 colors: AidenteTheme.generalColors
             ) {
@@ -114,7 +116,7 @@ struct DiagnosticsSettingsView: View {
 
                 AidenteSettingToggle(
                     "包含耗电 App 名称",
-                    subtitle: "默认关闭；开启后仅记录导出时的 App 名称与活动估算",
+                    subtitle: "默认关闭。开启后会包含导出时的 App 名称和活动估算。",
                     icon: "bolt.horizontal.circle.fill",
                     colors: AidenteTheme.chargingColors,
                     isOn: $diagnosticCenter.includeEnergyAppNames
@@ -128,7 +130,7 @@ struct DiagnosticsSettingsView: View {
                         diagnosticItem("Aidente 统一日志（最近 1 小时或本次记录）")
                         diagnosticItem("软件、macOS、机型与后台服务状态")
                         diagnosticItem("电池、适配器及充电控制快照")
-                        diagnosticItem("经过筛选的充电设置，不包含完整偏好数据")
+                        diagnosticItem("仅与充电相关的部分设置")
                         diagnosticItem("用户名、路径、网络地址、序列号自动脱敏")
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -180,27 +182,27 @@ struct DiagnosticsSettingsView: View {
                     AidenteNotice(
                         text: errorMessage,
                         icon: "xmark.octagon.fill",
-                        colors: AidenteTheme.chargingColors
+                        colors: [AidenteTheme.coral, AidenteTheme.amber]
                     )
                 }
             }
 
             AidenteCard(
                 "隐私保护",
-                subtitle: "诊断信息始终由用户决定是否生成和发送。",
+                subtitle: "你可以在分享前解压检查文件。",
                 icon: "hand.raised.fill",
                 colors: AidenteTheme.advancedColors
             ) {
                 AidenteNotice(
-                    text: "Aidente 不会自动上传日志。诊断包默认不含耗电 App 名称，也不主动收集账户名、设备序列号或网络配置。发送前可以先解压检查。",
+                    text: "诊断包默认不含耗电 App 名称。Aidente 不会主动收集账户名、设备序列号或网络配置。",
                     icon: "lock.shield.fill",
                     colors: AidenteTheme.advancedColors
                 )
             }
 
             AidenteCard(
-                "可选 CLI",
-                subtitle: "高级用户可以从终端查看状态或触发操作，CLI 不会常驻后台。",
+                "命令行工具",
+                subtitle: "在终端中查看状态或管理充电，命令执行后自动退出。",
                 icon: "terminal.fill",
                 colors: AidenteTheme.dashboardColors
             ) {

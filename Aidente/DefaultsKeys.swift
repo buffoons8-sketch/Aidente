@@ -145,12 +145,12 @@ extension Defaults.Keys {
     static let showBatteryCycleCount = Key<Bool>("showBatteryCycleCount", default: true)
     static let showBatteryHealth = Key<Bool>("showBatteryHealth", default: true)
     static let showBatteryTemperature = Key<Bool>("showBatteryTemperature", default: false)
-    static let showPowerSource = Key<Bool>("showPowerSource", default: false)
+    static let showPowerSource = Key<Bool>("showPowerSource", default: true)
     static let showUptime = Key<Bool>("showUptime", default: true)
     static let showBatteryMode = Key<Bool>("showBatteryMode", default: true)
     static let showInternalPower = Key<Bool>("showInternalPower", default: true)
     static let showExternalPower = Key<Bool>("showExternalPower", default: true)
-    static let showPowerDistribution = Key<Bool>("showPowerDistribution", default: false)
+    static let showPowerDistribution = Key<Bool>("showPowerDistribution", default: true)
 
     // Charging
     static let manageCharging = Key<Bool>("manageCharging", default: false)
