@@ -13,6 +13,23 @@ This project does not contain AlDente Pro code, assets, activation logic, or
 modified binaries. It implements similar battery-care workflows from public
 behavior descriptions and GPL-compatible open-source foundations.
 
+## Version 6.2 (Build 22)
+
+- Adds [native charging on macOS 27](#native-charging-on-macos-27) on models
+  without direct charging registers. Lowering a limit on AC requests a hold
+  at the current level without deliberately draining the battery.
+- Distinguishes current charge, the saved limit and temporary system holds in
+  the dashboard. The dashboard now respects the display choices in Settings.
+- Reduces glow and border contrast while retaining the existing materials,
+  power-flow diagram and blue-green limit control. Clarifies Chinese and
+  English descriptions and unavailable actions.
+- Charge limits can be adjusted in 1% steps from 10% to 100% in the
+  dashboard, charging settings, and new scheduled tasks. An explicit
+  discharge target still has a minimum of 20%.
+
+See [6.2 release notes](BuildSupport/release-notes-6.2.md) for installation,
+compatibility and verification details.
+
 ## Version 6.1 (Build 21)
 
 The menu-bar battery is horizontal with left-to-right fill. Dark digits and
@@ -78,7 +95,7 @@ Firmware-specific sleep persistence
 must still be checked on affected machines; this is not a blanket compatibility
 claim for all macOS 26/27 firmware.
 
-## Native charging on macOS 27 (local build 6.1 / 21)
+## Native charging on macOS 27
 
 When direct charge registers are inaccessible on macOS 27, the existing
 privileged helper requests a single macOS charge limit through PowerUI.
@@ -121,6 +138,8 @@ Monitoring works without the privileged helper. Unsupported controls are
 disabled rather than forced.
 
 ## Features
+
+Available controls depend on the charging mode and hardware.
 
 - Configurable charge limit
 - Sailing range to avoid micro-charging
@@ -170,7 +189,7 @@ yet contain the updater. Updates after 6.0.1 can be completed inside Aidente.
 
 Drag `Aidente.app` to `/Applications`, open it, then enable charge management in
 Settings → Charging, then authorize the administrator installation. After updating
-to 6.1, click Repair Control Service to authorize the new app/helper identity.
+to 6.2, click Repair Control Service to authorize the new app/helper identity.
 See [administrator installation notes](administrator-install-notes.md).
 
 The distributed local build is ad-hoc signed, not Apple-notarized. If Finder
@@ -178,7 +197,8 @@ blocks the first launch, right-click the app and choose Open.
 
 ## Shortcuts URLs
 
-Use Shortcuts → Open URLs with one of:
+Use Shortcuts → Open URLs with one of these actions. Calibration requires
+direct charging control. The app lists applicable URLs in Schedules.
 
 ```text
 aidente://set-limit?value=80

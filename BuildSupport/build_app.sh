@@ -222,6 +222,12 @@ cp \
     "$project_dir/BuildSupport/Aidente.icns" \
     "$app_dir/Contents/Resources/Aidente.icns"
 
+# Transferred source trees may carry owner-only or executable resource modes.
+# Keep bundled data readable and reserve the execute bit for the binaries.
+chmod 644 "$app_dir/Contents/Info.plist" "$reader_dir/Contents/Info.plist" \
+    "$app_dir/Contents/Resources/"{LICENSE.txt,THIRD_PARTY_NOTICES.md,install_local_control.sh,Aidente.icns} \
+    "$app_dir/Contents/Library/LaunchDaemons/com.aidente.app.control.plist"
+
 codesign \
     --force \
     --sign "$signing_identity" \
